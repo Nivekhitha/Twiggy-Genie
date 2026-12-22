@@ -50,6 +50,30 @@ async def token(req:Request):
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         return JSONResponse({"error":str(e)},status_code=400)
 
+@mcp.custom_route("/health", methods=["GET"])
+async def health(req:Request):
+    del req
+    return JSONResponse({"status":"ok"})
+
+@mcp.custom_route("/api/auth/signup", methods=["POST"])
+async def signup(req:Request):
+    try:
+        b = await req.json()
+        tok = C.signup(b["email"],b["password"],b["diet"],b["allergens"],b["city"],b["budget"])
+        return JSONResponse({"token":tok})
+    except (KeyError,ValueError,TypeError,AttributeError) as e:
+        return JSONResponse({"error":str(e)},status_code=400)
+
+@mcp.custom_route("/api/auth/login", methods=["POST"])
+async def login(req:Request):
+    try:
+        b = await req.json()
+        tok = C.login(b["email"],b["password"])
+        return JSONResponse({"token":tok})
+    except (KeyError,ValueError,TypeError,AttributeError) as e:
+        status = 401 if str(e) == "INVALID_CREDENTIALS" else 400
+        return JSONResponse({"error":str(e)},status_code=status)
+
 inner = mcp.streamable_http_app()
 async def app(scope, receive, send):
     if scope["type"]=="http" and scope["path"].startswith("/mcp"):

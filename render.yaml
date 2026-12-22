@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: twiggy-genie-mcp
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: DB_PATH
+        value: /data/twiggy.db
+    disk:
+      name: twiggy-data
+      mountPath: /data
+      sizeGB: 1
