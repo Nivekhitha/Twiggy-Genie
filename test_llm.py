@@ -23,34 +23,57 @@ def test_groq_adapter_records_usage_cost_and_tool_calls(tmp_path):
     async def handler(request):
         assert request.headers["Authorization"] == "Bearer groq-key"
         assert request.url.host == "api.groq.com"
+        assert request.extensions["timeout"]["connect"] == 5.0
+        assert request.extensions["timeout"]["read"] == 20.0
         body = json.loads(request.content)
         assert body["tools"][0]["function"]["name"] == "search_restaurants"
-        return httpx.Response(
-            200,
-            json={
+        assert body["stream"] is True
+        chunks = [
+            {
                 "choices": [
                     {
-                        "message": {
-                            "content": "",
+                        "delta": {
                             "tool_calls": [
                                 {
+                                    "index": 0,
                                     "id": "call-1",
-                                    "type": "function",
                                     "function": {
                                         "name": "search_restaurants",
-                                        "arguments": '{"cuisine":"chinese"}',
+                                        "arguments": '{"cuisine":',
                                     },
                                 }
-                            ],
+                            ]
                         }
                     }
-                ],
+                ]
+            },
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "function": {"arguments": '"chinese"}'},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "choices": [],
                 "usage": {
                     "prompt_tokens": 100,
                     "completion_tokens": 20,
                     "total_tokens": 120,
                 },
             },
+        ]
+        return httpx.Response(
+            200,
+            text="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            + "data: [DONE]\n\n",
         )
 
     async def run():
@@ -92,27 +115,12 @@ def test_gemini_adapter_maps_tools_and_usage(tmp_path):
         )
         return httpx.Response(
             200,
-            json={
-                "candidates": [
-                    {
-                        "content": {
-                            "parts": [
-                                {
-                                    "functionCall": {
-                                        "name": "search_restaurants",
-                                        "args": {"cuisine": "south indian"},
-                                    }
-                                }
-                            ]
-                        }
-                    }
-                ],
-                "usageMetadata": {
-                    "promptTokenCount": 80,
-                    "candidatesTokenCount": 10,
-                    "totalTokenCount": 90,
-                },
-            },
+            text=(
+                'data: {"candidates":[{"content":{"parts":[{"functionCall":'
+                '{"name":"search_restaurants","args":{"cuisine":"south indian"}}}]}}],'
+                '"usageMetadata":{"promptTokenCount":80,"candidatesTokenCount":10,'
+                '"totalTokenCount":90}}\n\n'
+            ),
         )
 
     async def run():
@@ -145,3 +153,87 @@ def test_create_adapter_requires_provider_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     with pytest.raises(ValueError, match="GROQ_API_KEY is required"):
         llm.create_llm_adapter(httpx.AsyncClient())
+
+
+def test_create_adapter_uses_configured_telemetry_path(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_TELEMETRY_PATH", "custom/telemetry.jsonl")
+    adapter = llm.create_llm_adapter(httpx.AsyncClient())
+    assert adapter.telemetry_path.as_posix() == "custom/telemetry.jsonl"
+
+
+def test_stream_chat_yields_text_deltas_and_retries(tmp_path):
+    attempts = 0
+
+    async def handler(_request):
+        del _request
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, text="slow down")
+        return httpx.Response(
+            200,
+            text=(
+                'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n'
+                'data: {"choices":[{"delta":{"content":"world"}}]}\n\n'
+                "data: [DONE]\n\n"
+            ),
+        )
+
+    async def run():
+        telemetry = tmp_path / "telemetry.jsonl"
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="groq",
+                model="test-model",
+                api_key="groq-key",
+                client=client,
+                telemetry_path=str(telemetry),
+            )
+            deltas = [
+                delta
+                async for delta in adapter.stream_chat(
+                    [{"role": "user", "content": "Say hello"}],
+                    TOOLS,
+                )
+            ]
+            assert "".join(delta.text for delta in deltas) == "Hello world"
+        assert attempts == 2
+        record = json.loads(telemetry.read_text(encoding="utf-8"))
+        assert record["error"] is None
+
+    asyncio.run(run())
+
+
+def test_api_key_is_redacted_from_telemetry(tmp_path):
+    attempts = 0
+
+    async def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        del _request
+        return httpx.Response(500, text="provider failed")
+
+    async def run():
+        telemetry = tmp_path / "telemetry.jsonl"
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="secret-key",
+                client=client,
+                telemetry_path=str(telemetry),
+            )
+            with pytest.raises(httpx.HTTPStatusError):
+                async for _ in adapter.stream_chat([], TOOLS):
+                    pass
+        record = json.loads(telemetry.read_text(encoding="utf-8"))
+        assert attempts == 3
+        assert "secret-key" not in record["error"]
+        assert "[REDACTED]" in record["error"]
+
+    asyncio.run(run())

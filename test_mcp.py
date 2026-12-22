@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import socket
 import subprocess
@@ -7,6 +8,7 @@ import time
 from pathlib import Path
 
 import httpx
+import llm
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -91,6 +93,10 @@ async def exercise_mcp(url, token):
                 ]
                 assert all(tool.outputSchema and tool.outputSchema["type"] == "object"
                            for tool in tools)
+                for tool in tools:
+                    converted = llm.gemini_schema(tool.inputSchema)
+                    assert "anyOf" not in json.dumps(converted)
+                    assert '"type": "null"' not in json.dumps(converted)
 
                 search = await session.call_tool("search_restaurants", {})
                 assert not search.isError

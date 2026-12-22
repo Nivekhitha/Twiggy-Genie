@@ -51,3 +51,49 @@ def test_auth_routes_and_eval_token():
             assert health.json() == {"status": "ok"}
 
     asyncio.run(run())
+
+
+def test_confirm_origin_check():
+    async def run():
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            token = (
+                await client.post(
+                    "/api/eval/token",
+                    json={
+                        "diet": "veg",
+                        "allergens": ["peanuts"],
+                        "city": "chennai",
+                        "budget": 500,
+                    },
+                )
+            ).json()["token"]
+            response = await client.post(
+                "/api/chat/confirm",
+                headers={
+                    "Authorization": "Bearer " + token,
+                    "Origin": "https://evil.example",
+                    "Host": "test",
+                },
+                json={"action": "confirm"},
+            )
+            assert response.status_code == 403
+            assert response.json()["error"] == "INVALID_ORIGIN"
+
+    asyncio.run(run())
+
+
+def test_sse_heartbeats():
+    async def events():
+        await asyncio.sleep(0.05)
+        yield {"event": "text_delta", "data": {"text": "hello"}}
+
+    async def run():
+        chunks = [
+            chunk
+            async for chunk in server.with_heartbeats(events(), interval=0.01)
+        ]
+        assert "event: heartbeat" in chunks[0]
+        assert "event: text_delta" in chunks[-1]
+
+    asyncio.run(run())
