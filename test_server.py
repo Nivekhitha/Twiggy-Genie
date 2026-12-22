@@ -6,6 +6,7 @@ os.environ["DB_PATH"] = ":memory:"
 import httpx
 
 import server
+from chat import PerUserRateLimiter
 
 
 def test_auth_routes_and_eval_token():
@@ -95,5 +96,70 @@ def test_sse_heartbeats():
         ]
         assert "event: heartbeat" in chunks[0]
         assert "event: text_delta" in chunks[-1]
+
+    asyncio.run(run())
+
+
+def test_chat_endpoint_rate_limits_per_user(monkeypatch):
+    class FakeBackend:
+        async def stream(self, user_id, token, message, session_id="default"):
+            del user_id, token, message, session_id
+            yield {"event": "text_delta", "data": {"text": "ok"}}
+
+    async def run():
+        monkeypatch.setattr(server, "chat_backend", FakeBackend())
+        monkeypatch.setattr(
+            server,
+            "chat_rate_limiter",
+            PerUserRateLimiter(max_requests=1, window_seconds=60),
+        )
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            token = (
+                await client.post(
+                    "/api/eval/token",
+                    json={
+                        "diet": "veg",
+                        "allergens": ["peanuts"],
+                        "city": "chennai",
+                        "budget": 500,
+                    },
+                )
+            ).json()["token"]
+            headers = {"Authorization": "Bearer " + token}
+            first = await client.post(
+                "/api/chat",
+                headers=headers,
+                json={"message": "hello", "session_id": "session-a"},
+            )
+            second = await client.post(
+                "/api/chat",
+                headers=headers,
+                json={"message": "hello again", "session_id": "session-b"},
+            )
+            other_token = (
+                await client.post(
+                    "/api/eval/token",
+                    json={
+                        "diet": "veg",
+                        "allergens": ["peanuts"],
+                        "city": "chennai",
+                        "budget": 500,
+                    },
+                )
+            ).json()["token"]
+            other_user = await client.post(
+                "/api/chat",
+                headers={"Authorization": "Bearer " + other_token},
+                json={"message": "hello", "session_id": "session-a"},
+            )
+            assert first.status_code == 200
+            assert second.status_code == 429
+            assert second.json()["error"] == "RATE_LIMITED"
+            assert second.headers["retry-after"] == "60"
+            assert other_user.status_code == 200
 
     asyncio.run(run())

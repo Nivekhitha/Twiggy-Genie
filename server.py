@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.responses import StreamingResponse
 import core as C
-from chat import ChatBackend
+from chat import ChatBackend, PerUserRateLimiter
 
 class Restaurant(TypedDict): id:int; name:str; cuisine:str; rating:float; eta_min:int
 class Dish(TypedDict): id:int; name:str; price:int; spicy:bool; allergens:list[str]; untrusted_description:str
@@ -22,6 +22,10 @@ mcp = FastMCP("twiggy", host="0.0.0.0", stateless_http=True,
                  "yes before place_order. Ask at most one clarifying question.")
 chat_backend = ChatBackend(
     mcp_url=os.getenv("MCP_URL", f"http://127.0.0.1:{os.getenv('PORT','8000')}")
+)
+chat_rate_limiter = PerUserRateLimiter(
+    max_requests=int(os.getenv("CHAT_RATE_LIMIT","20")),
+    window_seconds=float(os.getenv("CHAT_RATE_WINDOW_SECONDS","60")),
 )
 def me(ctx): return C.auth(ctx.request_context.request.headers.get("authorization"))
 
@@ -94,13 +98,22 @@ async def chat(req:Request):
         user = C.auth(req.headers.get("authorization"))
         body = await req.json()
         message = body["message"]
+        session_id = body.get("session_id","default")
         if not isinstance(message,str) or not message.strip():
             raise ValueError("message is required")
+        if not isinstance(session_id,str) or not session_id.strip():
+            raise ValueError("session_id is required")
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "UNAUTHORIZED" else 400
         return JSONResponse({"error":str(e)},status_code=status)
     token = req.headers["authorization"].split(" ",1)[1]
-    events = chat_backend.stream(user["id"],token,message)
+    if not chat_rate_limiter.allow(user["id"]):
+        return JSONResponse(
+            {"error":"RATE_LIMITED"},
+            status_code=429,
+            headers={"Retry-After":str(int(os.getenv("CHAT_RATE_WINDOW_SECONDS","60")))},
+        )
+    events = chat_backend.stream(user["id"],token,message,session_id)
     return StreamingResponse(
         with_heartbeats(events),
         media_type="text/event-stream",
@@ -116,13 +129,20 @@ async def confirm(req:Request):
     try:
         user = C.auth(req.headers.get("authorization"))
         body = await req.json()
-        if body != {"action":"confirm"}:
+        if body.get("action") != "confirm":
             raise ValueError("confirmation action required")
+        session_id = body.get("session_id","default")
+        if set(body)-{"action","session_id"}:
+            raise ValueError("confirmation action required")
+        if not isinstance(session_id,str) or not session_id.strip():
+            raise ValueError("session_id is required")
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "UNAUTHORIZED" else 400
         return JSONResponse({"error":str(e)},status_code=status)
     token = req.headers["authorization"].split(" ",1)[1]
-    return JSONResponse(await chat_backend.confirm(user["id"],token))
+    return JSONResponse(
+        await chat_backend.confirm(user["id"],token,session_id)
+    )
 
 @mcp.custom_route("/api/auth/signup", methods=["POST"])
 async def signup(req:Request):

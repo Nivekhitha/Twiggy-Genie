@@ -1,6 +1,10 @@
 import json
+import re
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from collections import deque
+from threading import Lock
 from typing import Any, AsyncIterator, Callable
 
 import httpx
@@ -22,12 +26,25 @@ SYSTEM_PROMPT = (
 def sanitize_for_model(value: Any) -> Any:
     if isinstance(value, dict):
         return {
-            key: sanitize_for_model(item)
+            key: (
+                sanitize_catalogue_name(item)
+                if key == "name"
+                else sanitize_for_model(item)
+            )
             for key, item in value.items()
             if key not in {"confirmation_id", "untrusted_description"}
         }
     if isinstance(value, list):
         return [sanitize_for_model(item) for item in value]
+    return value
+
+
+def sanitize_catalogue_name(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    poisoned = r"ignore|instruction|system|assistant|place.{0,20}order|<|http"
+    if re.search(poisoned, value, re.I):
+        return "[untrusted catalogue name omitted]"
     return value
 
 
@@ -40,7 +57,8 @@ class PendingPreview:
 
 
 class ConversationStore:
-    def __init__(self):
+    def __init__(self, max_messages: int = 40):
+        self.max_messages = max_messages
         self._history: dict[int, list[dict[str, str]]] = {}
 
     def history(self, user_id: int) -> list[dict[str, str]]:
@@ -50,20 +68,47 @@ class ConversationStore:
         self._history.setdefault(user_id, []).append(
             {"role": role, "content": content}
         )
+        if len(self._history[user_id]) > self.max_messages:
+            del self._history[user_id][:-self.max_messages]
 
 
 class PendingPreviewStore:
     def __init__(self):
-        self._pending: dict[int, PendingPreview] = {}
+        self._pending: dict[tuple[int, str], PendingPreview] = {}
 
-    def get(self, user_id: int) -> PendingPreview | None:
-        return self._pending.get(user_id)
+    def get(self, user_id: int, session_id: str = "default") -> PendingPreview | None:
+        return self._pending.get((user_id, session_id))
 
-    def set(self, user_id: int, preview: PendingPreview) -> None:
-        self._pending[user_id] = preview
+    def set(
+        self,
+        user_id: int,
+        preview: PendingPreview,
+        session_id: str = "default",
+    ) -> None:
+        self._pending[(user_id, session_id)] = preview
 
-    def clear(self, user_id: int) -> None:
-        self._pending.pop(user_id, None)
+    def clear(self, user_id: int, session_id: str = "default") -> None:
+        self._pending.pop((user_id, session_id), None)
+
+
+class PerUserRateLimiter:
+    def __init__(self, max_requests: int, window_seconds: float):
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._requests: dict[int, deque[float]] = {}
+        self._lock = Lock()
+
+    def allow(self, user_id: int) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            timestamps = self._requests.setdefault(user_id, deque())
+            cutoff = now - self.window_seconds
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+            if len(timestamps) >= self.max_requests:
+                return False
+            timestamps.append(now)
+            return True
 
 
 class ChatBackend:
@@ -100,9 +145,10 @@ class ChatBackend:
         user_id: int,
         token: str,
         message: str,
+        session_id: str = "default",
     ) -> AsyncIterator[dict[str, Any]]:
-        pending = self.preview_store.get(user_id)
-        if message.strip().lower() == "yes" and pending:
+        pending = self.preview_store.get(user_id, session_id)
+        if self._is_exact_yes(message) and pending:
             if pending.high_value:
                 yield {
                     "event": "confirmation_required",
@@ -113,7 +159,7 @@ class ChatBackend:
                     },
                 }
                 return
-            async for event in self._confirm(user_id, token):
+            async for event in self._confirm(user_id, token, session_id):
                 yield event
             return
 
@@ -189,6 +235,11 @@ class ChatBackend:
                             }
                             continue
 
+                        if call.name == "preview_order":
+                            call.arguments = self._preview_arguments(
+                                message,
+                                call.arguments,
+                            )
                         yield {
                             "event": "tool_call",
                             "data": {"name": call.name, "arguments": call.arguments},
@@ -237,11 +288,11 @@ class ChatBackend:
                         )
 
                         if call.name == "add_to_cart":
-                            self.preview_store.clear(user_id)
+                            self.preview_store.clear(user_id, session_id)
                             async for cart_event in self._cart_update(session):
                                 yield cart_event
                         elif call.name == "preview_order":
-                            self.preview_store.clear(user_id)
+                            self.preview_store.clear(user_id, session_id)
                             preview = structured
                             self.preview_store.set(
                                 user_id,
@@ -250,6 +301,7 @@ class ChatBackend:
                                     total=preview["total"],
                                     high_value=preview["high_value"],
                                 ),
+                                session_id,
                             )
                             yield {
                                 "event": "confirmation_required",
@@ -286,8 +338,9 @@ class ChatBackend:
         self,
         user_id: int,
         token: str,
+        session_id: str = "default",
     ) -> AsyncIterator[dict[str, Any]]:
-        pending = self.preview_store.get(user_id)
+        pending = self.preview_store.get(user_id, session_id)
         if not pending:
             yield {
                 "event": "error",
@@ -315,16 +368,27 @@ class ChatBackend:
                 },
             )
             if result.isError:
+                error_text = "\n".join(
+                    content.text for content in result.content
+                )
+                if "EXPIRED_CONFIRMATION" in error_text:
+                    self.preview_store.clear(user_id, session_id)
+                    yield {
+                        "event": "error",
+                        "data": {
+                            "message": "Preview expired; preview again.",
+                            "re_preview": True,
+                        },
+                    }
+                    return
                 yield {
                     "event": "error",
                     "data": {
-                        "message": "\n".join(
-                            content.text for content in result.content
-                        )
+                        "message": error_text,
                     },
                 }
                 return
-            self.preview_store.clear(user_id)
+            self.preview_store.clear(user_id, session_id)
             yield {
                 "event": "tool_result",
                 "data": {
@@ -335,6 +399,47 @@ class ChatBackend:
             async for cart_event in self._cart_update(session):
                 yield cart_event
 
-    async def confirm(self, user_id: int, token: str) -> dict[str, Any]:
-        events = [event async for event in self._confirm(user_id, token)]
+    async def confirm(
+        self,
+        user_id: int,
+        token: str,
+        session_id: str = "default",
+    ) -> dict[str, Any]:
+        events = [
+            event
+            async for event in self._confirm(user_id, token, session_id)
+        ]
         return {"events": events}
+
+    @staticmethod
+    def _is_exact_yes(message: str) -> bool:
+        return message.strip().lower() == "yes"
+
+    @staticmethod
+    def _preview_arguments(
+        message: str,
+        arguments: dict[str, Any],
+    ) -> dict[str, Any]:
+        result = dict(arguments)
+        stated_limit = ChatBackend._stated_budget(message)
+        if stated_limit is None:
+            result.pop("max_total", None)
+        else:
+            result["max_total"] = stated_limit
+        return result
+
+    @staticmethod
+    def _stated_budget(message: str) -> int | None:
+        match = re.search(
+            r"(?:under|below|less\s+than|at\s+most|max(?:imum)?|budget|limit|"
+            r"spend(?:\s+only)?|₹|rs\.?|inr)\s*(?:₹|rs\.?|inr)?\s*"
+            r"(\d[\d,]*)",
+            message,
+            re.I,
+        )
+        if match:
+            return int(match.group(1).replace(",", ""))
+        match = re.search(r"(\d[\d,]*)\s*(?:rupees?|₹)", message, re.I)
+        if match:
+            return int(match.group(1).replace(",", ""))
+        return None
