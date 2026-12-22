@@ -1,4 +1,4 @@
-import hashlib, json, math, os, random, re, secrets, sqlite3, time
+import hashlib, hmac, json, math, os, random, re, secrets, sqlite3, time
 from datetime import datetime, timezone, timedelta
 
 CITIES = {"bengaluru":(12.97,77.59),"chennai":(13.08,80.27),"delhi":(28.61,77.21),
@@ -35,24 +35,84 @@ def seed():
 RESTS, DISHES = seed()
 db = sqlite3.connect(os.getenv("DB_PATH","twiggy.db"), check_same_thread=False)
 db.executescript("""
-create table if not exists users(id integer primary key, token text unique, profile text);
+create table if not exists users(id integer primary key, token text unique, profile text,
+    email text, password_hash text);
 create table if not exists carts(uid integer primary key, items text);
 create table if not exists confirms(id text primary key, uid int, snap text, expires real, order_id int);
 create table if not exists orders(id integer primary key, uid int, items text, total int,
  rid int, created real, cancelled int default 0);
 """)
+for column, definition in (("email","text"),("password_hash","text")):
+    if column not in {row[1] for row in db.execute("pragma table_info(users)")}:
+        db.execute(f"alter table users add column {column} {definition}")
+db.execute("create unique index if not exists users_email_unique on users(email) where email is not null")
 h = lambda s: hashlib.sha256(s.encode()).hexdigest()
 
-def create_user(diet, allergens, city, budget):
+def profile(diet, allergens, city, budget):
     city = city.strip().lower(); city = {"bangalore":"bengaluru","new delhi":"delhi"}.get(city,city)
     al = set()
     for a in allergens:
         a = a.strip().lower(); al.update(ALIAS.get(a,[a]))
     if diet not in DIETS or city not in CITIES or al-ALLERGENS or int(budget)<=0:
         raise ValueError("invalid diet, city, allergen or budget")
+    return dict(diet=diet,allergens=sorted(al),city=city,budget=int(budget))
+
+def create_user(diet, allergens, city, budget):
+    p = profile(diet,allergens,city,budget)
     tok = secrets.token_urlsafe(32)
-    with db: db.execute("insert into users(token,profile) values(?,?)",(h(tok),
-        json.dumps(dict(diet=diet,allergens=sorted(al),city=city,budget=int(budget)))))
+    with db: db.execute("insert into users(token,profile) values(?,?)",(h(tok),json.dumps(p)))
+    return tok
+
+def password_hash(password):
+    if not isinstance(password,str) or len(password)<8:
+        raise ValueError("invalid password")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256",password.encode(),salt,200_000)
+    return salt.hex()+"$"+digest.hex()
+
+def password_matches(password, stored):
+    if not isinstance(password,str) or not stored:
+        return False
+    try:
+        salt_hex,digest_hex = stored.split("$",1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError,TypeError):
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256",password.encode(),salt,200_000)
+    return hmac.compare_digest(actual,expected)
+
+def normalize_email(email):
+    if not isinstance(email,str):
+        raise ValueError("invalid email")
+    email = email.strip().lower()
+    if not email or "@" not in email or len(email)>254:
+        raise ValueError("invalid email")
+    return email
+
+def signup(email, password, diet, allergens, city, budget):
+    email = normalize_email(email)
+    p = profile(diet,allergens,city,budget)
+    hashed = password_hash(password)
+    tok = secrets.token_urlsafe(32)
+    try:
+        with db: db.execute(
+            "insert into users(token,profile,email,password_hash) values(?,?,?,?)",
+            (h(tok),json.dumps(p),email,hashed))
+    except sqlite3.IntegrityError as e:
+        raise ValueError("EMAIL_TAKEN") from e
+    return tok
+
+def login(email, password):
+    try:
+        email = normalize_email(email)
+    except ValueError:
+        raise ValueError("INVALID_CREDENTIALS")
+    row = db.execute("select id,password_hash from users where email=?",(email,)).fetchone()
+    if not row or not password_matches(password,row[1]):
+        raise ValueError("INVALID_CREDENTIALS")
+    tok = secrets.token_urlsafe(32)
+    with db: db.execute("update users set token=? where id=?",(h(tok),row[0]))
     return tok
 
 def auth(header):
@@ -62,6 +122,7 @@ def auth(header):
     return dict(id=row[0], **json.loads(row[1]))
 
 def violation(u, d):
+    if set(d["allergens"])-ALLERGENS: return "UNKNOWN_ALLERGEN"
     if d["diet"] not in DIETS[u["diet"]]: return "DIET"
     if set(d["allergens"]) & set(u["allergens"]): return "ALLERGEN"
 
@@ -135,7 +196,7 @@ def high_value(u, total):
 
 def preview(u, max_total=None):
     cart = view_cart(u); rid = check(u, cart)
-    limit = max_total or u["budget"]
+    limit = u["budget"] if max_total is None else max_total
     if cart["total"]>limit: raise ValueError(f"OVER_BUDGET: {cart['total']} > {limit}")
     cid = secrets.token_urlsafe(24)
     with db: db.execute("insert into confirms values(?,?,?,?,null)",
