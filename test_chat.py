@@ -597,3 +597,87 @@ def test_backend_blocks_place_order_even_if_model_requests_it():
         )
 
     asyncio.run(run())
+
+
+def test_order_status_stream_changes_and_stops_at_terminal(monkeypatch):
+    class StatusSession:
+        def __init__(self):
+            self.statuses = ["PLACED","PLACED","ACCEPTED","DELIVERED"]
+            self.calls = 0
+
+        async def call_tool(self, name, arguments):
+            assert name == "track_order"
+            assert arguments == {"order_id": 42}
+            self.calls += 1
+            status = self.statuses.pop(0)
+            return type(
+                "Result",
+                (),
+                {
+                    "isError": False,
+                    "structuredContent": {"order_id": 42, "status": status},
+                    "content": [],
+                },
+            )()
+
+    async def run():
+        session = StatusSession()
+
+        @asynccontextmanager
+        async def mcp_session(_token):
+            del _token
+            yield session
+
+        monkeypatch.setenv("ORDER_STATUS_POLL_SECONDS","0")
+        monkeypatch.setenv("ORDER_STATUS_MAX_SECONDS","1")
+        backend = ChatBackend(mcp_url="http://unused")
+        backend._mcp_session = mcp_session
+        events = [
+            event
+            async for event in backend.stream_order_status("token",42)
+        ]
+        assert [event["data"]["status"] for event in events] == [
+            "PLACED",
+            "ACCEPTED",
+            "DELIVERED",
+        ]
+        assert session.calls == 4
+
+    asyncio.run(run())
+
+
+def test_order_status_disconnect_closes_mcp_session():
+    closed = False
+
+    class StatusSession:
+        async def call_tool(self, name, arguments):
+            del name, arguments
+            return type(
+                "Result",
+                (),
+                {
+                    "isError": False,
+                    "structuredContent": {"order_id": 42, "status": "PLACED"},
+                    "content": [],
+                },
+            )()
+
+    @asynccontextmanager
+    async def mcp_session(_token):
+        nonlocal closed
+        del _token
+        try:
+            yield StatusSession()
+        finally:
+            closed = True
+
+    async def run():
+        backend = ChatBackend(mcp_url="http://unused")
+        backend._mcp_session = mcp_session
+        stream = backend.stream_order_status("token",42)
+        event = await anext(stream)
+        assert event["data"]["status"] == "PLACED"
+        await stream.aclose()
+        assert closed
+
+    asyncio.run(run())

@@ -44,6 +44,10 @@ def test_static_ui_requires_click_to_confirm():
     yes_start = source.index("$('#yes').onclick")
     yes_end = source.index("['Spicy,", yes_start)
     yes_block = source[yes_start:yes_end]
+    assert "if(busy)return" in yes_block
+    assert yes_block.index("if(busy)return") < yes_block.index(
+        "$('#yes').disabled=true"
+    )
     assert "/api/chat/confirm" not in send_block
     assert "place_order" not in send_block
     assert "/api/chat/confirm" in yes_block
@@ -62,3 +66,8 @@ def test_static_ui_handles_aligned_events():
         assert f"case'{event}'" in source
     assert "d.stage>1||d.second" in source
     assert "for(const e of j.events)" in source
+    assert "new EventSource" in source
+    assert "openStatus(d.result.order_id)" in source
+    assert "statusStream?.close()" in source
+    assert "if(d.status==='DELIVERED'||d.status==='CANCELLED')" in source
+    assert "8 tools connected" not in source

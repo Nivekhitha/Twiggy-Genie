@@ -27,6 +27,7 @@ def test_auth_routes_and_eval_token():
             assert "twiggy_session=" in cookie
             assert "HttpOnly" in cookie
             assert "SameSite=strict" in cookie
+            assert "Secure" not in cookie
 
             login = await client.post("/api/auth/login", json={
                 "email": "route@example.com",
@@ -125,17 +126,27 @@ def test_confirm_origin_check():
 
 
 def test_sse_heartbeats():
-    async def events():
-        await asyncio.sleep(0.05)
-        yield {"event": "text_delta", "data": {"text": "hello"}}
-
     async def run():
+        closed = False
+
+        async def closable_events():
+            nonlocal closed
+            try:
+                await asyncio.sleep(0.05)
+                yield {"event": "text_delta", "data": {"text": "hello"}}
+            finally:
+                closed = True
+
         chunks = [
             chunk
-            async for chunk in server.with_heartbeats(events(), interval=0.01)
+            async for chunk in server.with_heartbeats(
+                closable_events(),
+                interval=0.01,
+            )
         ]
         assert "event: heartbeat" in chunks[0]
         assert "event: text_delta" in chunks[-1]
+        assert closed
 
     asyncio.run(run())
 
@@ -203,3 +214,68 @@ def test_chat_endpoint_rate_limits_per_user(monkeypatch):
             assert other_user.status_code == 200
 
     asyncio.run(run())
+
+
+def test_order_events_cross_user_rejection(monkeypatch):
+    class FakeBackend:
+        rejected_token = None
+
+        async def order_status_once(self, token, order_id):
+            assert order_id == 42
+            if token == self.rejected_token:
+                raise ValueError("order not found")
+            return {"order_id": 42, "status": "PLACED"}
+
+        async def stream_order_status(self, token, order_id):
+            assert token != self.rejected_token
+            assert order_id == 42
+            yield {
+                "event": "order_status",
+                "data": {"order_id": 42, "status": "PLACED"},
+            }
+
+    async def run():
+        fake = FakeBackend()
+        monkeypatch.setattr(server, "chat_backend", fake)
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            user_a = server.C.create_user("veg",["peanuts"],"chennai",500)
+            user_b = server.C.create_user("veg",["peanuts"],"chennai",500)
+            fake.rejected_token = user_b
+            response_a = await client.get(
+                "/api/orders/42/events",
+                headers={"Authorization": "Bearer " + user_a},
+            )
+            response_b = await client.get(
+                "/api/orders/42/events",
+                headers={"Authorization": "Bearer " + user_b},
+            )
+            assert response_a.status_code == 200
+            assert "event: order_status" in response_a.text
+            assert response_b.status_code == 404
+            assert response_b.json() == {"error":"ORDER_NOT_FOUND"}
+
+    asyncio.run(run())
+
+
+def test_order_events_requires_auth():
+    async def run():
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            response = await client.get("/api/orders/42/events")
+            assert response.status_code == 401
+            assert response.json() == {"error":"UNAUTHORIZED"}
+
+    asyncio.run(run())
+
+
+def test_production_cookie_is_secure(monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE","true")
+    response = server.auth_response("token")
+    assert "Secure" in response.headers["set-cookie"]

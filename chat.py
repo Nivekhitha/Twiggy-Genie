@@ -1,4 +1,6 @@
+import asyncio
 import json
+import os
 import re
 import time
 from contextlib import asynccontextmanager
@@ -337,6 +339,64 @@ class ChatBackend:
             "event": "cart_update",
             "data": result.structuredContent or {},
         }
+
+    async def _track_once(
+        self,
+        token: str,
+        order_id: int,
+    ) -> dict[str, Any]:
+        async with self._mcp_session(token) as session:
+            result = await session.call_tool(
+                "track_order",
+                {"order_id": order_id},
+            )
+            if result.isError:
+                raise ValueError("ORDER_NOT_FOUND")
+            status = (result.structuredContent or {}).get("status")
+            if not status:
+                raise ValueError("ORDER_NOT_FOUND")
+            return {"order_id": order_id, "status": status}
+
+    async def order_status_once(
+        self,
+        token: str,
+        order_id: int,
+    ) -> dict[str, Any]:
+        return await self._track_once(token, order_id)
+
+    async def stream_order_status(
+        self,
+        token: str,
+        order_id: int,
+    ) -> AsyncIterator[dict[str, Any]]:
+        interval = float(os.getenv("ORDER_STATUS_POLL_SECONDS","1"))
+        max_duration = float(os.getenv("ORDER_STATUS_MAX_SECONDS","3600"))
+        deadline = asyncio.get_running_loop().time() + max_duration
+        last_status = None
+
+        async with self._mcp_session(token) as session:
+            while True:
+                result = await session.call_tool(
+                    "track_order",
+                    {"order_id": order_id},
+                )
+                if result.isError:
+                    return
+                status = (result.structuredContent or {}).get("status")
+                if not status:
+                    return
+                if status != last_status:
+                    yield {
+                        "event": "order_status",
+                        "data": {"order_id": order_id, "status": status},
+                    }
+                    last_status = status
+                if status in {"DELIVERED","CANCELLED"}:
+                    return
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    return
+                await asyncio.sleep(min(interval, remaining))
 
     async def _confirm(
         self,

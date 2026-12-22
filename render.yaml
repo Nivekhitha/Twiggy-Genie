@@ -9,6 +9,8 @@ services:
     envVars:
       - key: DB_PATH
         value: /data/twiggy.db
+      - key: COOKIE_SECURE
+        value: "true"
     disk:
       name: twiggy-data
       mountPath: /data

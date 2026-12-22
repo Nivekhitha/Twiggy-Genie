@@ -45,7 +45,11 @@ def auth_response(token):
         SESSION_COOKIE,
         token,
         httponly=True,
-        secure=os.getenv("COOKIE_SECURE","false").lower()=="true",
+        secure=(
+            os.getenv("COOKIE_SECURE","false").lower()=="true"
+            or os.getenv("ENVIRONMENT","").lower()=="production"
+            or os.getenv("RENDER","").lower()=="true"
+        ),
         samesite="strict",
         path="/",
     )
@@ -120,6 +124,11 @@ async def with_heartbeats(events, interval=15):
     finally:
         if not next_event.done():
             next_event.cancel()
+        try:
+            await next_event
+        except (asyncio.CancelledError, StopAsyncIteration):
+            pass
+        await iterator.aclose()
 
 @mcp.custom_route("/api/chat", methods=["POST"])
 async def chat(req:Request):
@@ -171,6 +180,27 @@ async def confirm(req:Request):
     token = request_token(req).split(" ",1)[1]
     return JSONResponse(
         await chat_backend.confirm(user["id"],token,session_id)
+    )
+
+@mcp.custom_route("/api/orders/{order_id}/events", methods=["GET"])
+async def order_events(req:Request):
+    try:
+        order_id = int(req.path_params["order_id"])
+        C.auth(request_token(req))
+        token = request_token(req).split(" ",1)[1]
+        await chat_backend.order_status_once(token,order_id)
+    except (KeyError,ValueError,TypeError,AttributeError) as e:
+        status = 401 if str(e)=="UNAUTHORIZED" else 404
+        error = "UNAUTHORIZED" if status==401 else "ORDER_NOT_FOUND"
+        return JSONResponse({"error":error},status_code=status)
+    events = chat_backend.stream_order_status(token,order_id)
+    return StreamingResponse(
+        with_heartbeats(
+            events,
+            interval=float(os.getenv("SSE_HEARTBEAT_SECONDS","15")),
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no"},
     )
 
 @mcp.custom_route("/api/auth/signup", methods=["POST"])
