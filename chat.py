@@ -148,13 +148,15 @@ class ChatBackend:
         session_id: str = "default",
     ) -> AsyncIterator[dict[str, Any]]:
         pending = self.preview_store.get(user_id, session_id)
-        if self._is_exact_yes(message) and pending:
+        if self._is_exact_yes(message) and pending and not pending.high_value:
             if pending.high_value:
                 yield {
                     "event": "confirmation_required",
                     "data": {
                         "total": pending.total,
                         "high_value": True,
+                        "stage": 1,
+                        "second": False,
                         "second_click_required": True,
                     },
                 }
@@ -308,6 +310,8 @@ class ChatBackend:
                                 "data": {
                                     "total": preview["total"],
                                     "high_value": preview["high_value"],
+                                    "stage": 1,
+                                    "second": False,
                                     "second_click_required": preview["high_value"],
                                 },
                             }
@@ -354,6 +358,8 @@ class ChatBackend:
                 "data": {
                     "total": pending.total,
                     "high_value": True,
+                    "stage": 2,
+                    "second": True,
                     "second_click_required": True,
                 },
             }
@@ -389,6 +395,9 @@ class ChatBackend:
                 }
                 return
             self.preview_store.clear(user_id, session_id)
+            order_id = (getattr(result,"structuredContent",None) or {}).get(
+                "order_id"
+            )
             yield {
                 "event": "tool_result",
                 "data": {
@@ -396,6 +405,16 @@ class ChatBackend:
                     "result": result.structuredContent or {},
                 },
             }
+            if order_id is not None:
+                track = await session.call_tool(
+                    "track_order",
+                    {"order_id": order_id},
+                )
+                if not track.isError:
+                    yield {
+                        "event": "order_status",
+                        "data": track.structuredContent or {},
+                    }
             async for cart_event in self._cart_update(session):
                 yield cart_event
 

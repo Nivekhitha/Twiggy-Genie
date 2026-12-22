@@ -23,6 +23,10 @@ def test_auth_routes_and_eval_token():
             })
             assert signup.status_code == 200
             assert signup.json()["token"]
+            cookie = signup.headers["set-cookie"]
+            assert "twiggy_session=" in cookie
+            assert "HttpOnly" in cookie
+            assert "SameSite=strict" in cookie
 
             login = await client.post("/api/auth/login", json={
                 "email": "route@example.com",
@@ -50,6 +54,42 @@ def test_auth_routes_and_eval_token():
             health = await client.get("/health")
             assert health.status_code == 200
             assert health.json() == {"status": "ok"}
+
+    asyncio.run(run())
+
+
+def test_cookie_auth_allows_chat_without_bearer_header(monkeypatch):
+    class FakeBackend:
+        async def stream(self, user_id, token, message, session_id="default"):
+            del user_id, token, message, session_id
+            yield {"event": "text_delta", "data": {"text": "ok"}}
+
+    async def run():
+        monkeypatch.setattr(server, "chat_backend", FakeBackend())
+        monkeypatch.setattr(
+            server,
+            "chat_rate_limiter",
+            PerUserRateLimiter(max_requests=1, window_seconds=60),
+        )
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            signup = await client.post("/api/auth/signup", json={
+                "email": "cookie@example.com",
+                "password": "long-enough-password",
+                "diet": "veg",
+                "allergens": ["peanuts"],
+                "city": "chennai",
+                "budget": 5000,
+            })
+            assert signup.status_code == 200
+            chat = await client.post(
+                "/api/chat",
+                json={"message": "hello", "session_id": "session-a"},
+            )
+            assert chat.status_code == 200
 
     asyncio.run(run())
 

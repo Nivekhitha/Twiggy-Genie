@@ -89,6 +89,9 @@ def test_mcp_backed_chat_flow_and_typed_yes(tmp_path):
             ]
             assert backend.preview_store.get(1)
             assert "confirmation_id" not in fake.messages[-1][-1]["content"]
+            confirmation = events[-2]
+            assert confirmation["data"]["stage"] == 1
+            assert confirmation["data"]["second"] is False
 
             before = fake.call_count
             confirm_events = [
@@ -97,8 +100,10 @@ def test_mcp_backed_chat_flow_and_typed_yes(tmp_path):
             assert fake.call_count == before
             assert [event["event"] for event in confirm_events] == [
                 "tool_result",
+                "order_status",
                 "cart_update",
             ]
+            assert confirm_events[1]["data"]["status"] == "PLACED"
             assert backend.preview_store.get(1) is None
 
         asyncio.run(run())
@@ -172,6 +177,8 @@ def test_high_value_requires_two_confirm_actions():
         )
         first = [event async for event in backend._confirm(9, "token")]
         assert first[0]["event"] == "confirmation_required"
+        assert first[0]["data"]["stage"] == 2
+        assert first[0]["data"]["second"] is True
         assert store.get(9).second_confirmed
 
     asyncio.run(run())

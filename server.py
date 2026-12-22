@@ -1,12 +1,14 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import TypedDict
 from mcp.server.fastmcp import FastMCP, Context
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.responses import StreamingResponse
+from starlette.responses import FileResponse
 import core as C
 from chat import ChatBackend, PerUserRateLimiter
 
@@ -27,6 +29,28 @@ chat_rate_limiter = PerUserRateLimiter(
     max_requests=int(os.getenv("CHAT_RATE_LIMIT","20")),
     window_seconds=float(os.getenv("CHAT_RATE_WINDOW_SECONDS","60")),
 )
+STATIC_INDEX = Path(__file__).with_name("static")/"index.html"
+SESSION_COOKIE = "twiggy_session"
+
+def request_token(req):
+    header = req.headers.get("authorization")
+    if header:
+        return header
+    cookie = req.cookies.get(SESSION_COOKIE)
+    return f"Bearer {cookie}" if cookie else ""
+
+def auth_response(token):
+    response = JSONResponse({"token":token})
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        httponly=True,
+        secure=os.getenv("COOKIE_SECURE","false").lower()=="true",
+        samesite="strict",
+        path="/",
+    )
+    return response
+
 def me(ctx): return C.auth(ctx.request_context.request.headers.get("authorization"))
 
 @mcp.tool()
@@ -67,6 +91,11 @@ async def health(req:Request):
     del req
     return JSONResponse({"status":"ok"})
 
+@mcp.custom_route("/", methods=["GET"])
+async def index(req:Request):
+    del req
+    return FileResponse(STATIC_INDEX)
+
 def format_sse(event):
     return (
         f"event: {event['event']}\n"
@@ -95,7 +124,7 @@ async def with_heartbeats(events, interval=15):
 @mcp.custom_route("/api/chat", methods=["POST"])
 async def chat(req:Request):
     try:
-        user = C.auth(req.headers.get("authorization"))
+        user = C.auth(request_token(req))
         body = await req.json()
         message = body["message"]
         session_id = body.get("session_id","default")
@@ -106,7 +135,7 @@ async def chat(req:Request):
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "UNAUTHORIZED" else 400
         return JSONResponse({"error":str(e)},status_code=status)
-    token = req.headers["authorization"].split(" ",1)[1]
+    token = request_token(req).split(" ",1)[1]
     if not chat_rate_limiter.allow(user["id"]):
         return JSONResponse(
             {"error":"RATE_LIMITED"},
@@ -127,7 +156,7 @@ async def confirm(req:Request):
     if not origin or urlparse(origin).netloc != host:
         return JSONResponse({"error":"INVALID_ORIGIN"},status_code=403)
     try:
-        user = C.auth(req.headers.get("authorization"))
+        user = C.auth(request_token(req))
         body = await req.json()
         if body.get("action") != "confirm":
             raise ValueError("confirmation action required")
@@ -139,7 +168,7 @@ async def confirm(req:Request):
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "UNAUTHORIZED" else 400
         return JSONResponse({"error":str(e)},status_code=status)
-    token = req.headers["authorization"].split(" ",1)[1]
+    token = request_token(req).split(" ",1)[1]
     return JSONResponse(
         await chat_backend.confirm(user["id"],token,session_id)
     )
@@ -149,7 +178,7 @@ async def signup(req:Request):
     try:
         b = await req.json()
         tok = C.signup(b["email"],b["password"],b["diet"],b["allergens"],b["city"],b["budget"])
-        return JSONResponse({"token":tok})
+        return auth_response(tok)
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         return JSONResponse({"error":str(e)},status_code=400)
 
@@ -158,7 +187,7 @@ async def login(req:Request):
     try:
         b = await req.json()
         tok = C.login(b["email"],b["password"])
-        return JSONResponse({"token":tok})
+        return auth_response(tok)
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "INVALID_CREDENTIALS" else 400
         return JSONResponse({"error":str(e)},status_code=status)

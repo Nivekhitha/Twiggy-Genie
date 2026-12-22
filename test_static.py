@@ -1,0 +1,64 @@
+import asyncio
+import os
+from pathlib import Path
+
+os.environ["DB_PATH"] = ":memory:"
+
+import httpx
+
+import server
+
+
+def static_source():
+    return (Path(__file__).parent/"static"/"index.html").read_text(encoding="utf-8")
+
+
+def test_static_index_is_served_from_root():
+    async def run():
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            response = await client.get("/")
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/html")
+            assert "Twiggy Genie" in response.text
+
+    asyncio.run(run())
+
+
+def test_static_ui_uses_textcontent_only():
+    source = static_source()
+    assert "textContent" in source
+    assert "innerHTML" not in source
+    assert "insertAdjacentHTML" not in source
+    assert "document.write" not in source
+
+
+def test_static_ui_requires_click_to_confirm():
+    source = static_source()
+    send_start = source.index("function send")
+    send_end = source.index("$('#f').onsubmit")
+    send_block = source[send_start:send_end]
+    yes_start = source.index("$('#yes').onclick")
+    yes_end = source.index("['Spicy,", yes_start)
+    yes_block = source[yes_start:yes_end]
+    assert "/api/chat/confirm" not in send_block
+    assert "place_order" not in send_block
+    assert "/api/chat/confirm" in yes_block
+
+
+def test_static_ui_handles_aligned_events():
+    source = static_source()
+    for event in (
+        "text_delta",
+        "tool_call",
+        "tool_result",
+        "cart_update",
+        "confirmation_required",
+        "order_status",
+    ):
+        assert f"case'{event}'" in source
+    assert "d.stage>1||d.second" in source
+    assert "for(const e of j.events)" in source

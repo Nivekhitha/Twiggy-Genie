@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;600;800&family=DM+Mono:wght@400;500&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--bg:#DCE4E2;--card:#F4F7F5;--ink:#10303A;--mute:#5B7279;--line:#B3C4C2;--hal:#F2B01E;--beet:#B3214F;--ok:#1F7A5A;--mono:'DM Mono',ui-monospace,monospace}
+body{font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif;background:var(--bg);color:var(--ink);height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:2px solid var(--ink)}
+.mark{width:22px;height:22px;background:var(--hal);border:2px solid var(--ink);transform:rotate(45deg) scale(.8)}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.02em}
+.live{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:7px}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 350px}
+.chat{display:flex;flex-direction:column;min-height:0}
+#log{flex:1;overflow:auto;padding:22px;display:flex;flex-direction:column;gap:18px}
+.hero{margin:auto 0;max-width:560px}
+.hero h1{font-size:clamp(38px,7vw,66px);line-height:.98;font-weight:800;letter-spacing:-.04em;font-variation-settings:'opsz' 96}
+.hero p{margin:14px 0 18px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:inherit;font-size:14px;background:var(--card);color:var(--ink);border:1.5px solid var(--ink);border-radius:99px;padding:6px 14px;cursor:pointer}
+.chip:hover{background:var(--hal)}
+.u{align-self:flex-end;max-width:82%;background:var(--ink);color:var(--card);padding:9px 15px;border-radius:16px 16px 3px 16px;white-space:pre-wrap}
+.g{border-left:2px solid var(--ink);margin-left:7px;padding-left:18px;position:relative;max-width:760px}
+.g::before{content:"";position:absolute;left:-7px;top:6px;width:12px;height:12px;background:var(--hal);border:2px solid var(--ink);border-radius:50%}
+.txt{white-space:pre-wrap;padding:2px 0}
+.txt.live::after{content:"";display:inline-block;width:8px;height:1em;background:var(--ink);margin-left:2px;vertical-align:-2px;animation:b 1s steps(1) infinite}
+@keyframes b{50%{opacity:0}}
+.tool{font:13px var(--mono);background:var(--card);border:1.5px solid var(--ink);border-radius:7px;margin:7px 0;max-width:520px;animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translateX(-8px)}}
+.tool summary{list-style:none;cursor:pointer;padding:6px 10px;display:flex;align-items:center;gap:9px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tool summary::-webkit-details-marker{display:none}
+.dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--hal);animation:p 1s infinite}
+@keyframes p{50%{transform:scale(1.7);opacity:.4}}
+.tool.done .dot{background:var(--ok);animation:none}
+.tool.err .dot{background:var(--beet);animation:none}
+.tool.err{border-color:var(--beet)}
+.tool pre{border-top:1px dashed var(--line);padding:8px 10px;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.note{align-self:flex-start;background:var(--beet);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px}
+form.send{display:flex;gap:10px;padding:14px 22px;border-top:2px solid var(--ink);background:var(--card)}
+.send input{flex:1;font:inherit;padding:11px 14px;border:2px solid var(--ink);border-radius:8px;background:#fff;color:var(--ink);min-width:0}
+.btn{font:inherit;font-weight:800;color:var(--ink);background:var(--hal);border:2px solid var(--ink);border-radius:8px;padding:10px 20px;cursor:pointer;box-shadow:4px 4px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+.btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--beet);outline-offset:2px}
+aside{border-left:2px solid var(--ink);padding:18px;overflow:auto;display:flex;flex-direction:column;gap:20px}
+.ticket{background:#fff;padding:16px 16px 20px;font:13px/1.7 var(--mono);border-bottom:3px dotted var(--ink);box-shadow:0 1px 0 var(--line)}
+.ticket h2{font:800 17px 'Bricolage Grotesque',sans-serif;margin-bottom:6px}
+.row{display:flex;gap:8px;animation:print .35s ease-out}
+@keyframes print{from{opacity:0;transform:translateY(-10px)}}
+.row span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tot{display:flex;justify-content:space-between;border-top:2px solid var(--ink);margin-top:8px;padding-top:6px;font-weight:500}
+.empty{color:var(--mute)}
+#gate{display:none;background:var(--card);border:2px solid var(--ink);padding:14px;border-radius:8px;animation:in .3s}
+#gate.on{display:block}
+#gate p{margin-bottom:10px;font-weight:600}
+#gate .btn{width:100%;transform:rotate(-1.5deg)}
+#gate .btn:active{transform:rotate(-1.5deg) translate(3px,3px)}
+.steps{list-style:none;padding:0;position:relative}
+.steps li{display:flex;gap:12px;align-items:center;padding:6px 0;color:var(--mute);font-size:14px;position:relative}
+.steps li::before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid var(--line);background:var(--bg);z-index:1}
+.steps li:not(:last-child)::after{content:"";position:absolute;left:6px;top:24px;height:100%;width:2px;background:var(--line)}
+.steps li.on{color:var(--ink)}.steps li.on::before{background:var(--ink);border-color:var(--ink)}
+.steps li.on:not(:last-child)::after{background:var(--ink)}
+.steps li.now{font-weight:800}.steps li.now::before{background:var(--hal);animation:p 1.2s infinite}
+.steps.x li.now::before{background:var(--beet);animation:none}
+#auth{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+#auth form{background:var(--card);border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink);padding:26px;width:min(380px,100%);display:flex;flex-direction:column;gap:12px}
+#auth h1{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+#auth input{font:inherit;padding:10px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff}
+#auth a{color:var(--ink);font-size:14px;cursor:pointer;text-decoration:underline}
+#aerr{color:var(--beet);font-size:14px;min-height:20px}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:2px solid var(--ink);max-height:40dvh}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><div class="mark"></div><div class="brand">Twiggy Genie</div><div class="live"><i></i>8 tools connected</div></header>
+<main>
+<section class="chat">
+ <div id="log"><div class="hero" id="hero"><h1>What are we eating?</h1>
+  <p>Tell Genie what you want. It searches, builds your cart and shows you everything before anything is ordered.</p>
+  <div class="chips" id="chips"></div></div></div>
+ <form class="send" id="f"><input id="in" autocomplete="off" placeholder="Spicy, under ₹300, in 30 minutes, no peanuts" aria-label="Message"><button class="btn" id="go">Send</button></form>
+</section>
+<aside>
+ <div class="ticket"><h2>Your ticket</h2><div id="rows"><div class="empty">Nothing in the cart yet.</div></div><div class="tot" id="tot" hidden><span>Total</span><span id="tv"></span></div></div>
+ <div id="gate"><p id="gq"></p><button class="btn" id="yes">Yes, place order</button></div>
+ <ol class="steps" id="steps"></ol>
+</aside>
+</main>
+<div id="auth"><form id="af"><h1 id="at">Log in to order</h1><input id="em" type="email" placeholder="Email" required autocomplete="email"><input id="pw" type="password" placeholder="Password" required autocomplete="current-password"><div id="aerr" role="alert"></div><button class="btn" id="ab">Log in</button><a id="sw">New here? Create an account</a></form></div>
+<script>
+const $=s=>document.querySelector(s),sid=crypto.randomUUID();
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const inr=n=>'₹'+Number(n||0).toLocaleString('en-IN');
+const STEPS=['PLACED','ACCEPTED','PREPARING','OUT_FOR_DELIVERY','DELIVERED'],NAMES=['Order placed','Restaurant accepted','Being prepared','Out for delivery','Delivered'];
+let busy=false,turn=null,txt=null,signup=false;
+const post=(p,b)=>fetch(p,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const scroll=()=>{const l=$('#log');l.scrollTop=l.scrollHeight};
+const note=m=>{endTurn();$('#log').append(h('div','note',m));scroll()};
+function endTurn(){if(txt)txt.classList.remove('live');turn=txt=null}
+function ensure(){if(!turn){turn=h('div','g');txt=h('div','txt live');turn.append(txt);$('#log').append(turn)}}
+function steps(s){const ol=$('#steps');ol.replaceChildren();const i=STEPS.indexOf(s),x=s==='CANCELLED';ol.className='steps'+(x?' x':'');
+ (x?[...NAMES.slice(0,1),'Cancelled']:NAMES).forEach((n,k)=>{const li=h('li',null,n);const cur=x?k===1:k===i;if(x?k<=1:k<=i)li.classList.add('on');if(cur)li.classList.add('now');ol.append(li)})}
+function cart(c){const it=c.items||[],r=$('#rows');r.replaceChildren();
+ if(!it.length){r.append(h('div','empty','Nothing in the cart yet.'));$('#tot').hidden=true;return}
+ it.forEach(x=>{const d=h('div','row');d.append(h('span',null,x.qty+'x'),h('span',null,x.name),h('span',null,inr(x.amount)));r.append(d)});
+ $('#tot').hidden=false;$('#tv').textContent=inr(c.total)}
+function on(ev,d){switch(ev){
+ case'text_delta':ensure();txt.textContent+=d.text??d.delta??'';scroll();break;
+ case'tool_call':{ensure();const t=h('details','tool run'),s=h('summary');s.append(h('span','dot'),h('span',null,d.name+'('+Object.entries(d.arguments||d.args||{}).map(([k,v])=>k+'='+v).join(', ')+')'));
+  t.dataset.n=d.name;t.dataset.id=d.id||'';t.append(s,h('pre',null,JSON.stringify(d.arguments||d.args||{},null,2)));turn.insertBefore(t,txt);scroll();break}
+ case'tool_result':{const t=[...document.querySelectorAll('.tool.run')].find(e=>d.id?e.dataset.id===d.id:e.dataset.n===d.name);if(!t)break;
+  t.classList.remove('run');t.classList.add(d.error?'err':'done');t.querySelector('pre').textContent=JSON.stringify(d.error??d.result??d,null,2);break}
+ case'cart_update':cart(d.cart||d);break;
+ case'confirmation_required':{const second=d.stage>1||d.second;$('#gq').textContent=second?'This order is over ₹2,000. Confirm once more to place it.':'Ready to place this order for '+inr(d.total)+'?';
+  $('#yes').textContent=second?'Confirm '+inr(d.total):'Yes, place order';$('#yes').disabled=false;$('#gate').classList.add('on');if(d.items)cart(d);scroll();break}
+ case'order_status':$('#gate').classList.remove('on');steps((d.status||'').toUpperCase());break;
+ case'error':note(d.message||d.error||'Something went wrong. Try again.');break;
+ case'done':endTurn()}}
+async function pump(res){
+ if(res.status===401){$('#auth').style.display='flex';return}
+ if(res.status===429){note('Too many messages. Try again in '+(res.headers.get('Retry-After')||'a few')+' seconds.');return}
+ if(!(res.headers.get('content-type')||'').includes('event-stream')){const j=await res.json().catch(()=>({}));if(j.events){for(const e of j.events)on(e.event,e.data)}else if(j.status)on('order_status',j);else if(!res.ok)note(j.error||j.message||'Request failed.');return}
+ const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+ for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true}).replace(/\r\n/g,'\n');let i;
+  while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);let ev='',data='';
+   for(const l of blk.split('\n')){if(l.startsWith('event:'))ev=l.slice(6).trim();else if(l.startsWith('data:'))data+=l.slice(5).trim()}
+   if(data){let d;try{d=JSON.parse(data)}catch{d={text:data}}on(ev||d.type,d)}}}}
+async function run(fn){if(busy)return;busy=true;$('#go').disabled=true;try{await pump(await fn())}catch{note('Connection lost. Check your network and send again.')}endTurn();busy=false;$('#go').disabled=false}
+function send(m){m=m.trim();if(!m||busy)return;$('#hero')?.remove();$('#gate').classList.remove('on');$('#log').append(h('div','u',m));$('#in').value='';scroll();
+ run(()=>post('/api/chat',{session_id:sid,message:m}))}
+$('#f').onsubmit=e=>{e.preventDefault();send($('#in').value)};
+$('#yes').onclick=()=>{$('#yes').disabled=true;$('#gate').classList.remove('on');run(()=>post('/api/chat/confirm',{session_id:sid}))};
+['Spicy, under ₹300, in 30 minutes, no peanuts','Something light and Jain for two','What is open right now?'].forEach(t=>{const b=h('button','chip',t);b.type='button';b.onclick=()=>send(t);$('#chips').append(b)});
+$('#sw').onclick=()=>{signup=!signup;$('#at').textContent=signup?'Create your account':'Log in to order';$('#ab').textContent=signup?'Sign up':'Log in';$('#sw').textContent=signup?'Have an account? Log in':'New here? Create an account';$('#aerr').textContent=''};
+$('#af').onsubmit=async e=>{e.preventDefault();$('#aerr').textContent='';
+ const body={email:$('#em').value,password:$('#pw').value};if(signup)Object.assign(body,{diet:'veg',allergens:['peanuts'],city:'chennai',budget:5000});
+ const r=await post(signup?'/api/auth/signup':'/api/auth/login',body).catch(()=>null);
+ if(r&&r.ok){sessionStorage.setItem('in','1');$('#auth').style.display='none';$('#in').focus()}
+ else $('#aerr').textContent=r&&r.status===401?'Wrong email or password.':'Could not sign you in. Try again.'};
+if(sessionStorage.getItem('in'))$('#auth').style.display='none';
+steps('');
+</script></body></html>
