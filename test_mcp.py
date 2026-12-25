@@ -13,19 +13,34 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 
+class FakeChatLLM:
+    async def stream_chat(self, messages, tools):
+        del tools
+        if any(message.get("role") == "tool" for message in messages):
+            yield llm.ProviderDelta(text="real MCP worked")
+        else:
+            yield llm.ProviderDelta(
+                tool_call=llm.ToolCall(
+                    id="call-search",
+                    name="search_restaurants",
+                    arguments={},
+                )
+            )
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
 
 
-def start_server(tmp_path):
+def start_server(tmp_path, command=None):
     port = free_port()
     env = os.environ.copy()
     env["DB_PATH"] = str(tmp_path / "mcp.db")
     env["PORT"] = str(port)
     process = subprocess.Popen(
-        [sys.executable, "server.py"],
+        command or [sys.executable, "server.py"],
         cwd=Path(__file__).parent,
         env=env,
         stdout=subprocess.DEVNULL,
@@ -172,6 +187,36 @@ def test_mcp_http_integration(tmp_path):
     try:
         asyncio.run(assert_unauthorized(url))
         asyncio.run(exercise_mcp(url, token))
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
+
+
+def test_chat_http_integration_with_real_mcp(tmp_path):
+    command = [
+        sys.executable,
+        "-c",
+        (
+            "import os, test_mcp, server, uvicorn; "
+            "server.chat_backend.adapter_factory = "
+            "lambda _: test_mcp.FakeChatLLM(); "
+            "uvicorn.run(server.app, host='127.0.0.1', "
+            "port=int(os.environ['PORT']))"
+        ),
+    ]
+    process, url, token = start_server(tmp_path, command)
+    try:
+        response = httpx.post(
+            url + "/api/chat",
+            headers={"Authorization": "Bearer " + token},
+            json={"message": "find a restaurant", "session_id": "chat-http"},
+            timeout=10,
+        )
+        assert response.status_code == 200
+        assert "event: tool_call" in response.text
+        assert "event: tool_result" in response.text
+        assert "event: text_delta" in response.text
+        assert "real MCP worked" in response.text
     finally:
         process.terminate()
         process.wait(timeout=5)

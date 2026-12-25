@@ -107,28 +107,41 @@ def format_sse(event):
     )
 
 async def with_heartbeats(events, interval=15):
-    iterator = events.__aiter__()
-    next_event = asyncio.create_task(iterator.__anext__())
+    queue = asyncio.Queue()
+    done = object()
+
+    async def produce():
+        try:
+            async for event in events:
+                await queue.put(event)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            await queue.put({
+                "event": "error",
+                "data": {"message": "stream_error"},
+            })
+        finally:
+            await queue.put(done)
+
+    producer = asyncio.create_task(produce())
     try:
         while True:
-            done,_ = await asyncio.wait({next_event}, timeout=interval)
-            if not done:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=interval)
+            except asyncio.TimeoutError:
                 yield "event: heartbeat\ndata: {}\n\n"
                 continue
-            try:
-                event = next_event.result()
-            except StopAsyncIteration:
+            if event is done:
                 return
             yield format_sse(event)
-            next_event = asyncio.create_task(iterator.__anext__())
     finally:
-        if not next_event.done():
-            next_event.cancel()
+        if not producer.done():
+            producer.cancel()
         try:
-            await next_event
-        except (asyncio.CancelledError, StopAsyncIteration):
+            await producer
+        except asyncio.CancelledError:
             pass
-        await iterator.aclose()
 
 @mcp.custom_route("/api/chat", methods=["POST"])
 async def chat(req:Request):

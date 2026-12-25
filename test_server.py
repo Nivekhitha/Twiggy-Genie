@@ -151,6 +151,24 @@ def test_sse_heartbeats():
     asyncio.run(run())
 
 
+def test_sse_source_error_is_redacted():
+    async def run():
+        async def failing_events():
+            raise RuntimeError("secret-token")
+            yield
+
+        chunks = [
+            chunk
+            async for chunk in server.with_heartbeats(failing_events())
+        ]
+        assert chunks == [
+            'event: error\ndata: {"message": "stream_error"}\n\n'
+        ]
+        assert "secret-token" not in "".join(chunks)
+
+    asyncio.run(run())
+
+
 def test_chat_endpoint_rate_limits_per_user(monkeypatch):
     class FakeBackend:
         async def stream(self, user_id, token, message, session_id="default"):
