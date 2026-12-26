@@ -172,22 +172,31 @@ class LLMAdapter:
         **kwargs: Any,
     ) -> AsyncGenerator[httpx.Response, None]:
         attempts = max(1, int(os.getenv("LLM_MAX_RETRIES", "3")))
-        timeout = httpx.Timeout(20.0, connect=5.0)
+        timeout = httpx.Timeout(60.0, connect=10.0, read=60.0)
         for attempt in range(attempts):
-            async with self.client.stream(
-                method,
-                url,
-                timeout=timeout,
-                **kwargs,
-            ) as response:
-                if response.status_code in {429, *range(500, 600)}:
-                    await response.aread()
-                    if attempt + 1 < attempts:
-                        await asyncio.sleep(0.25 * (2**attempt))
-                        continue
-                response.raise_for_status()
-                yield response
-                return
+            try:
+                async with self.client.stream(
+                    method,
+                    url,
+                    timeout=timeout,
+                    **kwargs,
+                ) as response:
+                    if response.status_code in {429, *range(500, 600)}:
+                        await response.aread()
+                        if attempt + 1 < attempts:
+                            await asyncio.sleep(0.25 * (2**attempt))
+                            continue
+                    response.raise_for_status()
+                    yield response
+                    return
+            except httpx.ReadTimeout as exc:
+                if attempt + 1 < attempts:
+                    await asyncio.sleep(0.25 * (2**attempt))
+                    continue
+                provider = "Gemini" if self.provider == "gemini" else "LLM"
+                raise RuntimeError(
+                    f"{provider} streaming request timed out after {attempts} attempts"
+                ) from exc
         raise RuntimeError("LLM request retry loop exhausted")
 
     async def _groq_stream(

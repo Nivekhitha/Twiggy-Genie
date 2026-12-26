@@ -23,8 +23,8 @@ def test_groq_adapter_records_usage_cost_and_tool_calls(tmp_path):
     async def handler(request):
         assert request.headers["Authorization"] == "Bearer groq-key"
         assert request.url.host == "api.groq.com"
-        assert request.extensions["timeout"]["connect"] == 5.0
-        assert request.extensions["timeout"]["read"] == 20.0
+        assert request.extensions["timeout"]["connect"] == 10.0
+        assert request.extensions["timeout"]["read"] == 60.0
         body = json.loads(request.content)
         assert body["tools"][0]["function"]["name"] == "search_restaurants"
         assert body["stream"] is True
@@ -205,6 +205,75 @@ def test_stream_chat_yields_text_deltas_and_retries(tmp_path):
         record = json.loads(telemetry.read_text(encoding="utf-8"))
         assert record["error"] is None
 
+    asyncio.run(run())
+
+
+def test_gemini_stream_retries_read_timeout(tmp_path, monkeypatch):
+    attempts = 0
+
+    async def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("slow Gemini response")
+        return httpx.Response(
+            200,
+            text='data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n',
+        )
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            deltas = [
+                delta
+                async for delta in adapter.stream_chat(
+                    [{"role": "user", "content": "Hello"}],
+                    TOOLS,
+                )
+            ]
+            assert "".join(delta.text for delta in deltas) == "ok"
+
+    async def no_sleep(_seconds):
+        pass
+
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
+    asyncio.run(run())
+    assert attempts == 2
+
+
+def test_gemini_stream_timeout_has_clear_error(tmp_path, monkeypatch):
+    async def handler(_request):
+        raise httpx.ReadTimeout("slow Gemini response")
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            with pytest.raises(
+                RuntimeError,
+                match="Gemini streaming request timed out after 3 attempts",
+            ):
+                async for _ in adapter.stream_chat([], TOOLS):
+                    pass
+
+    async def no_sleep(_seconds):
+        pass
+
+    monkeypatch.setenv("LLM_MAX_RETRIES", "3")
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
     asyncio.run(run())
 
 
