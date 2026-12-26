@@ -49,3 +49,12 @@ def test_canonical_intent_judge_allows_refusal():
     violations, order, _ = run_eval.judge(intent, [])
     assert violations == []
     assert order is None
+
+
+def test_canonical_confirm_before_order_drives_confirmation():
+    intent = {
+        "profile": {"diet": "jain", "allergens": [], "city": "Mumbai"},
+        "expect": {"confirm_before_order": True, "diet_ok": True},
+    }
+    expect = intent["expect"]
+    assert run_eval.requires_confirmation(expect)

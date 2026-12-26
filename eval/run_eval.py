@@ -161,6 +161,13 @@ def last_confirmation_required(events):
     return pending
 
 
+def requires_confirmation(expect):
+    return (
+        expect.get("outcome") in ("order", "cancelled")
+        or expect.get("confirm_before_order")
+    )
+
+
 def judge(intent, events):
     """Judge from real state only; returns (violations, order, items)."""
     expect = intent.get("expect", {})
@@ -368,7 +375,7 @@ class EvalRunner:
             events.extend(new_events)
             latencies.extend(new_latencies)
 
-        if expect.get("outcome") in ("order", "cancelled") \
+        if requires_confirmation(expect) \
                 and order_from(events) is None \
                 and last_confirmation_required(events) is not None:
             new_events, new_latencies = await self.drive_confirmation(
