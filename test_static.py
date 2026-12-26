@@ -54,6 +54,17 @@ def test_static_ui_requires_click_to_confirm():
     assert "action:'confirm'" in yes_block
 
 
+def test_static_ui_has_post_signup_profile_form():
+    source = static_source()
+    assert 'id="profile"' in source
+    assert 'id="address"' in source
+    assert 'id="diet"' in source
+    assert 'id="allergens"' in source
+    assert 'id="budget"' in source
+    assert "post('/api/auth/profile'" in source
+    assert "if(signup)$('#profile').style.display='flex'" in source
+
+
 def test_static_ui_handles_aligned_events():
     source = static_source()
     for event in (

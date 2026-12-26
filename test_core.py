@@ -2,7 +2,7 @@ import os; os.environ["DB_PATH"]=":memory:"
 import pytest, core as C
 
 def setup(monkeypatch, budget=5000, allergens=("peanuts",)):
-    u = C.auth("Bearer "+C.create_user("veg",list(allergens),"chennai",budget))
+    u = C.auth("Bearer "+C.create_user("veg",list(allergens),"chennai",budget,"12 Main Road"))
     rid = next(r["id"] for r in C.RESTS.values()
                if r["city"]=="chennai"
                and any(d["rid"]==r["id"] and "peanut" in d["allergens"]
@@ -51,6 +51,21 @@ def test_signup_login_and_password_hash():
     assert C.auth("Bearer "+login_token)["id"]
     with pytest.raises(ValueError, match="INVALID_CREDENTIALS"):
         C.login("person@example.com","wrong-password")
+
+def test_profile_update_and_address_enforcement():
+    token = C.create_user("veg",[], "chennai",5000)
+    header = "Bearer "+token
+    u = C.auth(header)
+    dish = next(d["id"] for d in C.DISHES.values()
+                if d["rid"]=="R006" and d["jain_friendly"])
+    with pytest.raises(ValueError, match="PROFILE_REQUIRED"):
+        C.add_to_cart(u,dish,1)
+    p = C.update_profile(
+        header,"jain",["peanuts"],"chennai",400,"12 Main Road"
+    )
+    assert p["address"] == "12 Main Road"
+    assert C.auth(header)["allergens"] == ["peanut"]
+    C.add_to_cart(C.auth(header),dish,1)
 
 def test_users_cannot_read_or_cancel_each_other(monkeypatch):
     u_a,rid = setup(monkeypatch)
@@ -106,7 +121,9 @@ def test_split_order_cannot_cross_high_value_threshold(monkeypatch):
 def test_data_catalogue_uses_string_ids_and_jain_rules():
     assert "R001" in C.RESTS
     assert "D0001" in C.DISHES
-    u = C.auth("Bearer "+C.create_user("jain",[],"bengaluru",5000))
+    u = C.auth("Bearer "+C.create_user(
+        "jain",[],"bengaluru",5000,"1 Temple Road"
+    ))
     jain_dish = next(d for d in C.DISHES.values()
                      if d["rid"]=="R001" and d["jain_friendly"])
     ordinary_dish = next(d for d in C.DISHES.values()

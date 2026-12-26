@@ -30,6 +30,17 @@ def test_auth_routes_and_eval_token():
             assert "SameSite=strict" in cookie
             assert "Secure" not in cookie
 
+            profile = await client.post("/api/auth/profile", json={
+                "address": "12 Main Road",
+                "diet": "jain",
+                "allergens": ["peanuts"],
+                "city": "chennai",
+                "budget": 400,
+            })
+            assert profile.status_code == 200
+            assert profile.json()["profile"]["address"] == "12 Main Road"
+            assert server.C.auth("Bearer "+signup.json()["token"])["budget"] == 400
+
             login = await client.post("/api/auth/login", json={
                 "email": "route@example.com",
                 "password": "long-enough-password",

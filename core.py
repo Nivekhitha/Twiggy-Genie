@@ -68,15 +68,21 @@ for column, definition in (("email","text"),("password_hash","text")):
 db.execute("create unique index if not exists users_email_unique on users(email) where email is not null")
 h = lambda s: hashlib.sha256(s.encode()).hexdigest()
 
-def profile(diet, allergens, city, budget):
+def profile(diet, allergens, city, budget, address=None):
     city = city.strip().lower(); city = {"bangalore":"bengaluru","new delhi":"delhi"}.get(city,city)
     al = normalize_allergens(allergens)
     if diet not in DIETS or city not in CITIES or int(budget)<=0:
         raise ValueError("invalid diet, city, allergen or budget")
-    return dict(diet=diet,allergens=al,city=city,budget=int(budget))
+    result = dict(diet=diet,allergens=al,city=city,budget=int(budget))
+    if address is not None:
+        address = address.strip()
+        if not address or len(address)>300:
+            raise ValueError("invalid address")
+        result["address"] = address
+    return result
 
-def create_user(diet, allergens, city, budget):
-    p = profile(diet,allergens,city,budget)
+def create_user(diet, allergens, city, budget, address=None):
+    p = profile(diet,allergens,city,budget,address)
     tok = secrets.token_urlsafe(32)
     with db: db.execute("insert into users(token,profile) values(?,?)",(h(tok),json.dumps(p)))
     return tok
@@ -108,9 +114,17 @@ def normalize_email(email):
         raise ValueError("invalid email")
     return email
 
-def signup(email, password, diet, allergens, city, budget):
+def signup(
+    email,
+    password,
+    diet="veg",
+    allergens=None,
+    city="chennai",
+    budget=5000,
+    address=None,
+):
     email = normalize_email(email)
-    p = profile(diet,allergens,city,budget)
+    p = profile(diet,allergens or [],city,budget,address)
     hashed = password_hash(password)
     tok = secrets.token_urlsafe(32)
     try:
@@ -133,6 +147,12 @@ def login(email, password):
     with db: db.execute("update users set token=? where id=?",(h(tok),row[0]))
     return tok
 
+def update_profile(header, diet, allergens, city, budget, address):
+    u = auth(header)
+    p = profile(diet,allergens,city,budget,address)
+    with db: db.execute("update users set profile=? where id=?",(json.dumps(p),u["id"]))
+    return p
+
 def auth(header):
     scheme,_,tok = (header or "").partition(" ")
     row = db.execute("select id,profile from users where token=?",(h(tok),)).fetchone()
@@ -147,6 +167,10 @@ def violation(u, d):
     if set(allergens)-ALLERGENS: return "UNKNOWN_ALLERGEN"
     if d["diet"] not in DIETS[u["diet"]]: return "DIET"
     if set(allergens) & set(u["allergens"]): return "ALLERGEN"
+
+def require_address(u):
+    if not u.get("address"):
+        raise ValueError("PROFILE_REQUIRED")
 
 def is_open(r, now=None):
     if not r["is_open"]:
@@ -197,6 +221,7 @@ def add_to_cart(u, dish_id, qty, replace=False):
     """qty is the new quantity (0 removes), so retries are safe."""
     d = DISHES.get(dish_id)
     if not d or not 0<=qty<=50: raise ValueError("unknown dish or bad quantity")
+    require_address(u)
     rest(u, d["rid"])
     if violation(u,d): raise ValueError(f"BLOCKED_{violation(u,d)}")
     items = {str(x["dish_id"]):x["qty"] for x in view_cart(u)["items"]}
@@ -209,6 +234,7 @@ def add_to_cart(u, dish_id, qty, replace=False):
     return view_cart(u)
 
 def check(u, cart):
+    require_address(u)
     if not cart["items"]: raise ValueError("cart is empty")
     for x in cart["items"]:
         d = DISHES[x["dish_id"]]

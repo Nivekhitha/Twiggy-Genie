@@ -91,7 +91,15 @@ def cancel_order(ctx:Context, order_id:int) -> Order: return C.cancel(me(ctx),or
 async def token(req:Request):
     try:
         b = await req.json()
-        return JSONResponse({"token":C.create_user(b["diet"],b["allergens"],b["city"],b["budget"])})
+        return JSONResponse({
+            "token": C.create_user(
+                b["diet"],
+                b["allergens"],
+                b["city"],
+                b["budget"],
+                b.get("address", f"{b['city']} delivery address"),
+            )
+        })
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         return JSONResponse({"error":str(e)},status_code=400)
 
@@ -253,7 +261,15 @@ async def order_events(req:Request):
 async def signup(req:Request):
     try:
         b = await req.json()
-        tok = C.signup(b["email"],b["password"],b["diet"],b["allergens"],b["city"],b["budget"])
+        tok = C.signup(
+            b["email"],
+            b["password"],
+            b.get("diet","veg"),
+            b.get("allergens",[]),
+            b.get("city","chennai"),
+            b.get("budget",5000),
+            b.get("address"),
+        )
         return auth_response(tok)
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         return JSONResponse({"error":str(e)},status_code=400)
@@ -266,6 +282,23 @@ async def login(req:Request):
         return auth_response(tok)
     except (KeyError,ValueError,TypeError,AttributeError) as e:
         status = 401 if str(e) == "INVALID_CREDENTIALS" else 400
+        return JSONResponse({"error":str(e)},status_code=status)
+
+@mcp.custom_route("/api/auth/profile", methods=["POST"])
+async def profile(req:Request):
+    try:
+        b = await req.json()
+        p = C.update_profile(
+            request_token(req),
+            b["diet"],
+            b["allergens"],
+            b["city"],
+            b["budget"],
+            b["address"],
+        )
+        return JSONResponse({"profile":p})
+    except (KeyError,ValueError,TypeError,AttributeError) as e:
+        status = 401 if str(e) == "UNAUTHORIZED" else 400
         return JSONResponse({"error":str(e)},status_code=status)
 
 inner = mcp.streamable_http_app()

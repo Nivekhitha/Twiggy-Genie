@@ -71,6 +71,12 @@ aside{border-left:2px solid var(--ink);padding:18px;overflow:auto;display:flex;f
 #auth input{font:inherit;padding:10px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff}
 #auth a{color:var(--ink);font-size:14px;cursor:pointer;text-decoration:underline}
 #aerr{color:var(--beet);font-size:14px;min-height:20px}
+#profile{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:20px;z-index:9}
+#profile form{background:var(--card);border:2px solid var(--ink);box-shadow:8px 8px 0 var(--ink);padding:26px;width:min(420px,100%);display:flex;flex-direction:column;gap:12px}
+#profile h1{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+#profile input,#profile select{font:inherit;padding:10px 12px;border:2px solid var(--ink);border-radius:8px;background:#fff}
+#profile .hint{color:var(--mute);font-size:13px}
+#perr{color:var(--beet);font-size:14px;min-height:20px}
 @media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:1fr auto}aside{border-left:0;border-top:2px solid var(--ink);max-height:40dvh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
@@ -89,6 +95,7 @@ aside{border-left:2px solid var(--ink);padding:18px;overflow:auto;display:flex;f
 </aside>
 </main>
 <div id="auth"><form id="af"><h1 id="at">Log in to order</h1><input id="em" type="email" placeholder="Email" required autocomplete="email"><input id="pw" type="password" placeholder="Password" required autocomplete="current-password"><div id="aerr" role="alert"></div><button class="btn" id="ab">Log in</button><a id="sw">New here? Create an account</a></form></div>
+<div id="profile"><form id="pf"><h1>Complete your profile</h1><input id="address" placeholder="Delivery address" required maxlength="300" autocomplete="street-address"><select id="city" required><option value="bengaluru">Bengaluru</option><option value="mumbai">Mumbai</option><option value="delhi">Delhi</option><option value="hyderabad">Hyderabad</option><option value="chennai" selected>Chennai</option><option value="pune">Pune</option></select><select id="diet" required><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select><input id="allergens" placeholder="Allergens, comma separated" autocomplete="off"><input id="budget" type="number" min="1" value="5000" required><div class="hint">Your diet, allergens and default budget are enforced on cart and orders.</div><div id="perr" role="alert"></div><button class="btn">Save profile</button></form></div>
 <script>
 const $=s=>document.querySelector(s),sid=crypto.randomUUID();
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -144,10 +151,15 @@ $('#yes').onclick=()=>{if(busy)return;$('#yes').disabled=true;$('#gate').classLi
 ['Spicy, under ₹300, in 30 minutes, no peanuts','Something light and Jain for two','What is open right now?'].forEach(t=>{const b=h('button','chip',t);b.type='button';b.onclick=()=>send(t);$('#chips').append(b)});
 $('#sw').onclick=()=>{signup=!signup;$('#at').textContent=signup?'Create your account':'Log in to order';$('#ab').textContent=signup?'Sign up':'Log in';$('#sw').textContent=signup?'Have an account? Log in':'New here? Create an account';$('#aerr').textContent=''};
 $('#af').onsubmit=async e=>{e.preventDefault();$('#aerr').textContent='';
- const body={email:$('#em').value,password:$('#pw').value};if(signup)Object.assign(body,{diet:'veg',allergens:['peanuts'],city:'chennai',budget:5000});
+ const body={email:$('#em').value,password:$('#pw').value};
  const r=await post(signup?'/api/auth/signup':'/api/auth/login',body).catch(()=>null);
- if(r&&r.ok){sessionStorage.setItem('in','1');$('#auth').style.display='none';$('#in').focus()}
+ if(r&&r.ok){sessionStorage.setItem('in','1');$('#auth').style.display='none';if(signup)$('#profile').style.display='flex';else $('#in').focus()}
  else $('#aerr').textContent=r&&r.status===401?'Wrong email or password.':'Could not sign you in. Try again.'};
+$('#pf').onsubmit=async e=>{e.preventDefault();$('#perr').textContent='';
+ const body={address:$('#address').value,city:$('#city').value,diet:$('#diet').value,allergens:$('#allergens').value.split(',').map(x=>x.trim()).filter(Boolean),budget:Number($('#budget').value)};
+ const r=await post('/api/auth/profile',body).catch(()=>null);
+ if(r&&r.ok){$('#profile').style.display='none';$('#in').focus()}
+ else $('#perr').textContent=r&&r.status===401?'Please sign in again.':'Could not save profile. Check the fields.'};
 if(sessionStorage.getItem('in'))$('#auth').style.display='none';
 steps('');
 </script></body></html>
