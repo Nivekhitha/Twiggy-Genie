@@ -172,7 +172,10 @@ def test_gemini_thought_signature_is_replayed_before_function_response(tmp_path)
         )
         assert model_turn["parts"][0]["thoughtSignature"] == "sig-123"
         assert "functionResponse" in response_turn["parts"][0]
-        return httpx.Response(200, text='data: {"candidates":[{}]}\n\n')
+        return httpx.Response(
+            200,
+            text='data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n',
+        )
 
     async def run():
         transport = httpx.MockTransport(handler)
@@ -246,6 +249,80 @@ def test_gemini_empty_candidates_is_not_a_stream_error(tmp_path):
             assert deltas == []
 
     asyncio.run(run())
+
+
+def test_gemini_empty_candidates_retries_and_logs_exact_error(
+    tmp_path,
+    monkeypatch,
+    caplog,
+):
+    attempts = 0
+
+    async def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return httpx.Response(200, text='data: {"candidates":[]}\n\n')
+        return httpx.Response(
+            200,
+            text='data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n\n',
+        )
+
+    async def no_sleep(_seconds):
+        pass
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            deltas = [
+                delta
+                async for delta in adapter.stream_chat(
+                    [{"role": "user", "content": "Hello"}],
+                    TOOLS,
+                )
+            ]
+            assert "".join(delta.text for delta in deltas) == "ok"
+
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
+    caplog.set_level("ERROR", logger=llm.__name__)
+    asyncio.run(run())
+    assert attempts == 3
+    assert "Gemini stream failed" not in caplog.text
+
+
+def test_gemini_stream_logs_exact_redacted_exception(tmp_path, monkeypatch, caplog):
+    async def handler(_request):
+        raise httpx.ReadTimeout("api_key=gemini-key")
+
+    async def no_sleep(_seconds):
+        pass
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            with pytest.raises(RuntimeError):
+                async for _ in adapter.stream_chat([], TOOLS):
+                    pass
+
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
+    caplog.set_level("ERROR", logger=llm.__name__)
+    asyncio.run(run())
+    assert "Gemini stream failed: ReadTimeout: api_key=[REDACTED]" in caplog.text
+    assert "gemini-key" not in caplog.text
 
 
 def test_create_adapter_requires_provider_key(monkeypatch):

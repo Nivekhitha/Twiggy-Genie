@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 import asyncio
@@ -8,6 +9,8 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, AsyncIterator
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -111,6 +114,8 @@ class LLMAdapter:
                 yield delta
         except Exception as exc:
             error = self._safe_error(exc)
+            if self.provider == "gemini":
+                logger.error("Gemini stream failed: %s", error)
             raise
         finally:
             latency_ms = (time.perf_counter() - started) * 1000
@@ -172,7 +177,7 @@ class LLMAdapter:
         url: str,
         **kwargs: Any,
     ) -> AsyncGenerator[httpx.Response, None]:
-        attempts = max(1, int(os.getenv("LLM_MAX_RETRIES", "3")))
+        attempts = min(3, max(1, int(os.getenv("LLM_MAX_RETRIES", "3"))))
         timeout = httpx.Timeout(60.0, connect=10.0, read=60.0)
         for attempt in range(attempts):
             try:
@@ -190,10 +195,15 @@ class LLMAdapter:
                     response.raise_for_status()
                     yield response
                     return
-            except httpx.ReadTimeout as exc:
+            except httpx.TransportError as exc:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.25 * (2**attempt))
                     continue
+                if self.provider == "gemini":
+                    logger.error(
+                        "Gemini stream failed: %s",
+                        self._safe_error(exc),
+                    )
                 provider = "Gemini" if self.provider == "gemini" else "LLM"
                 raise RuntimeError(
                     f"{provider} streaming request timed out after {attempts} attempts"
@@ -267,6 +277,27 @@ class LLMAdapter:
                 )
 
     async def _gemini_stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> AsyncIterator[ProviderDelta]:
+        for attempt in range(3):
+            deltas = []
+            try:
+                async for delta in self._gemini_stream_once(messages, tools):
+                    deltas.append(delta)
+            except (httpx.TransportError, json.JSONDecodeError) as exc:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.25 * (2**attempt))
+                continue
+            if deltas or attempt == 2:
+                for delta in deltas:
+                    yield delta
+                return
+            await asyncio.sleep(0.25 * (2**attempt))
+
+    async def _gemini_stream_once(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
