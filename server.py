@@ -1,6 +1,8 @@
 import asyncio
 import json
+import logging
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import TypedDict
@@ -11,6 +13,8 @@ from starlette.responses import StreamingResponse
 from starlette.responses import FileResponse
 import core as C
 from chat import ChatBackend, PerUserRateLimiter
+
+logger = logging.getLogger(__name__)
 
 class Restaurant(TypedDict): id:str; name:str; cuisine:str; rating:float; eta_min:int
 class Dish(TypedDict): id:str; name:str; price:int; spicy:bool; allergens:list[str]
@@ -106,6 +110,27 @@ def format_sse(event):
         f"data: {json.dumps(event['data'],sort_keys=True)}\n\n"
     )
 
+def redact_keys(text):
+    for name in ("GROQ_API_KEY","GEMINI_API_KEY"):
+        value = os.getenv(name)
+        if value:
+            text = text.replace(value,"[REDACTED]")
+    text = re.sub(
+        r"(?i)(authorization|api[_-]?key|access[_-]?key|secret|token|password)"
+        r"\s*[:=]\s*(?:bearer\s+)?[\"']?[A-Za-z0-9._~+/=-]+",
+        r"\1=[REDACTED]",
+        text,
+    )
+    return re.sub(
+        r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+",
+        "Bearer [REDACTED]",
+        text,
+    )
+
+def log_stream_error(exc):
+    message = redact_keys(f"{type(exc).__name__}: {exc}")
+    logger.error("stream_error: %s", message)
+
 async def with_heartbeats(events, interval=15):
     queue = asyncio.Queue()
     done = object()
@@ -116,7 +141,8 @@ async def with_heartbeats(events, interval=15):
                 await queue.put(event)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            log_stream_error(exc)
             await queue.put({
                 "event": "error",
                 "data": {"message": "stream_error"},

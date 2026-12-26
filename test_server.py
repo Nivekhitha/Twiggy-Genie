@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 
 os.environ["DB_PATH"] = ":memory:"
@@ -151,10 +152,12 @@ def test_sse_heartbeats():
     asyncio.run(run())
 
 
-def test_sse_source_error_is_redacted():
+def test_sse_source_error_is_redacted(caplog):
+    caplog.set_level(logging.ERROR, logger=server.__name__)
+
     async def run():
         async def failing_events():
-            raise RuntimeError("secret-token")
+            raise RuntimeError("provider api_key=secret-token")
             yield
 
         chunks = [
@@ -165,6 +168,9 @@ def test_sse_source_error_is_redacted():
             'event: error\ndata: {"message": "stream_error"}\n\n'
         ]
         assert "secret-token" not in "".join(chunks)
+        assert "RuntimeError" in caplog.text
+        assert "api_key=[REDACTED]" in caplog.text
+        assert "secret-token" not in caplog.text
 
     asyncio.run(run())
 
