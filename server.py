@@ -97,7 +97,7 @@ async def token(req:Request):
                 b["allergens"],
                 b["city"],
                 b["budget"],
-                b.get("address", f"{b['city']} delivery address"),
+                b.get("address", f"{b['city']} city centre"),
             )
         })
     except (KeyError,ValueError,TypeError,AttributeError) as e:

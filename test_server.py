@@ -63,6 +63,10 @@ def test_auth_routes_and_eval_token():
             })
             assert eval_token.status_code == 200
             assert eval_token.json()["token"]
+            eval_user = server.C.auth(
+                "Bearer " + eval_token.json()["token"]
+            )
+            assert eval_user["address"] == "chennai city centre"
 
             health = await client.get("/health")
             assert health.status_code == 200
