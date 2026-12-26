@@ -232,23 +232,6 @@ class ChatBackend:
                     if not tool_calls:
                         break
 
-                    allowed_calls = [
-                        call
-                        for call in tool_calls
-                        if call.name != "add_to_cart"
-                        or self._user_asked_for_item(message)
-                    ]
-                    if len(allowed_calls) != len(tool_calls):
-                        assistant_text.append(
-                            "I can add an item only when you ask for one."
-                        )
-                        yield {
-                            "event": "text_delta",
-                            "data": {
-                                "text": "I can add an item only when you ask for one."
-                            },
-                        }
-                        break
                     provider_messages.append(
                         {
                             "role": "assistant",
@@ -263,12 +246,12 @@ class ChatBackend:
                                     },
                                     "thought_signature": call.thought_signature,
                                 }
-                                for call in allowed_calls
+                                for call in tool_calls
                             ],
                         }
                     )
 
-                    for call in allowed_calls:
+                    for call in tool_calls:
                         if call.name == "place_order":
                             yield {
                                 "event": "error",
@@ -549,16 +532,6 @@ class ChatBackend:
     @staticmethod
     def _is_decline(message: str) -> bool:
         return message.strip().lower() in {"no", "cancel"}
-
-    @staticmethod
-    def _user_asked_for_item(message: str) -> bool:
-        return bool(
-            re.search(
-                r"\b(?:order|add|buy|bring|get|want|eat|have|item|dish|something)\b",
-                message,
-                re.I,
-            )
-        )
 
     @staticmethod
     def _preview_arguments(

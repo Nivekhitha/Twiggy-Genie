@@ -493,7 +493,7 @@ def test_exact_yes_only_confirms_pending_preview():
     asyncio.run(run())
 
 
-def test_decline_drops_pending_preview_without_tool_calls():
+def test_no_and_cancel_drop_pending_preview_without_tool_calls():
     class TextLLM:
         def __init__(self):
             self.calls = 0
@@ -504,51 +504,54 @@ def test_decline_drops_pending_preview_without_tool_calls():
             yield ProviderDelta(text="unexpected model response")
 
     async def run():
-        store = PendingPreviewStore()
-        store.set(4, PendingPreview("preview", 250, False), "session-a")
-        llm = TextLLM()
-        backend = ChatBackend(
-            mcp_url="http://unused",
-            adapter_factory=lambda _: llm,
-            preview_store=store,
-        )
-        events = [
-            event
-            async for event in backend.stream(
-                4,
-                "token",
-                "cancel",
-                "session-a",
+        for message in ("no", "cancel"):
+            store = PendingPreviewStore()
+            store.set(4, PendingPreview("preview", 250, False), "session-a")
+            llm = TextLLM()
+            backend = ChatBackend(
+                mcp_url="http://unused",
+                adapter_factory=lambda _: llm,
+                preview_store=store,
             )
-        ]
-        assert llm.calls == 0
-        assert store.get(4, "session-a") is None
-        assert [event["event"] for event in events] == ["text_delta"]
-        assert events[0]["data"]["text"] == (
-            "Preview cancelled. No order was placed."
-        )
+            events = [
+                event
+                async for event in backend.stream(
+                    4,
+                    "token",
+                    message,
+                    "session-a",
+                )
+            ]
+            assert llm.calls == 0
+            assert store.get(4, "session-a") is None
+            assert [event["event"] for event in events] == ["text_delta"]
+            assert events[0]["data"]["text"] == (
+                "Preview cancelled. No order was placed."
+            )
 
     asyncio.run(run())
 
 
-def test_model_cannot_add_cart_without_item_request():
+def test_food_requests_allow_add_to_cart():
     class AddLLM:
+        def __init__(self):
+            self.calls = 0
+
         async def stream_chat(self, messages, tools):
             del messages, tools
-            yield ProviderDelta(
-                tool_call=ToolCall(
-                    id="add",
-                    name="add_to_cart",
-                    arguments={"dish_id": "D0001", "quantity": 1},
+            self.calls += 1
+            if self.calls == 1:
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="add",
+                        name="add_to_cart",
+                        arguments={"dish_id": "D0001", "quantity": 1},
+                    )
                 )
-            )
+            else:
+                yield ProviderDelta(text="Added")
 
     async def run():
-        backend = ChatBackend(
-            mcp_url="http://unused",
-            adapter_factory=lambda _: AddLLM(),
-        )
-
         class Tool:
             name = "add_to_cart"
             description = ""
@@ -558,6 +561,81 @@ def test_model_cannot_add_cart_without_item_request():
             async def list_tools(self):
                 return type("Result", (), {"tools": [Tool()]})()
 
+            async def call_tool(self, name, arguments):
+                assert name in {"add_to_cart", "view_cart"}
+                if name == "add_to_cart":
+                    assert arguments["dish_id"] == "D0001"
+                    return type(
+                        "Result",
+                        (),
+                        {
+                            "structuredContent": {
+                                "items": [{"dish_id": "D0001", "qty": 1}],
+                                "total": 343,
+                            },
+                            "isError": False,
+                            "content": [],
+                        },
+                    )()
+                return type(
+                    "Result",
+                    (),
+                    {
+                        "structuredContent": {
+                            "items": [{"dish_id": "D0001", "qty": 1}],
+                            "total": 343,
+                        },
+                        "isError": False,
+                        "content": [],
+                    },
+                )()
+
+        @asynccontextmanager
+        async def mcp_session(_token):
+            yield Session()
+
+        for message in (
+            "Masala dosa",
+            "chicken biryani for two",
+            "egg fried rice please",
+            "I want prawn curry",
+            "get me a light jain lunch",
+        ):
+            llm = AddLLM()
+            backend = ChatBackend(
+                mcp_url="http://unused",
+                adapter_factory=lambda _: llm,
+            )
+            backend._mcp_session = mcp_session
+            events = [
+                event
+                async for event in backend.stream(5, "token", message)
+            ]
+            assert any(
+                event["event"] == "tool_call"
+                and event["data"]["name"] == "add_to_cart"
+                for event in events
+            )
+
+    asyncio.run(run())
+
+
+def test_something_nice_gets_one_clarifying_question():
+    class ClarifyLLM:
+        async def stream_chat(self, messages, tools):
+            del messages, tools
+            yield ProviderDelta(text="What type of food would you like?")
+
+    async def run():
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: ClarifyLLM(),
+        )
+
+        class Session:
+            async def list_tools(self):
+                return type("Result", (), {"tools": []})()
+
         @asynccontextmanager
         async def mcp_session(_token):
             yield Session()
@@ -565,10 +643,10 @@ def test_model_cannot_add_cart_without_item_request():
         backend._mcp_session = mcp_session
         events = [
             event
-            async for event in backend.stream(5, "token", "find a restaurant")
+            async for event in backend.stream(6, "token", "something nice")
         ]
         assert [event["event"] for event in events] == ["text_delta"]
-        assert "only when you ask" in events[0]["data"]["text"]
+        assert events[0]["data"]["text"].count("?") == 1
 
     asyncio.run(run())
 
