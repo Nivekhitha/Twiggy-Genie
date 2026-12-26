@@ -51,6 +51,7 @@ def test_static_ui_requires_click_to_confirm():
     assert "/api/chat/confirm" not in send_block
     assert "place_order" not in send_block
     assert "/api/chat/confirm" in yes_block
+    assert "action:'confirm'" in yes_block
 
 
 def test_static_ui_handles_aligned_events():

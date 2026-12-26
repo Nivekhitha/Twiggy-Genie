@@ -3,7 +3,7 @@ import json
 from contextlib import asynccontextmanager
 
 from chat import ChatBackend, ConversationStore, PendingPreview, PendingPreviewStore
-from chat import sanitize_for_model
+from chat import sanitize_assistant_text, sanitize_for_model
 from llm import ProviderDelta, ToolCall
 from test_mcp import start_server
 
@@ -100,10 +100,18 @@ def test_mcp_backed_chat_flow_and_typed_yes(tmp_path):
             assert fake.call_count == before
             assert [event["event"] for event in confirm_events] == [
                 "tool_result",
+                "text_delta",
                 "order_status",
                 "cart_update",
             ]
-            assert confirm_events[1]["data"]["status"] == "PLACED"
+            total = confirm_events[0]["data"]["result"]["total"]
+            confirmation_text = f"Order #1 placed, total ₹{total}"
+            assert confirm_events[1]["data"]["text"] == confirmation_text
+            assert confirm_events[2]["data"]["status"] == "PLACED"
+            assert backend.history_store.history(1)[-1] == {
+                "role": "assistant",
+                "content": confirmation_text,
+            }
             assert backend.preview_store.get(1) is None
 
         asyncio.run(run())
@@ -483,6 +491,92 @@ def test_exact_yes_only_confirms_pending_preview():
         assert any(event["event"] == "text_delta" for event in events)
 
     asyncio.run(run())
+
+
+def test_decline_drops_pending_preview_without_tool_calls():
+    class TextLLM:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream_chat(self, messages, tools):
+            del messages, tools
+            self.calls += 1
+            yield ProviderDelta(text="unexpected model response")
+
+    async def run():
+        store = PendingPreviewStore()
+        store.set(4, PendingPreview("preview", 250, False), "session-a")
+        llm = TextLLM()
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: llm,
+            preview_store=store,
+        )
+        events = [
+            event
+            async for event in backend.stream(
+                4,
+                "token",
+                "cancel",
+                "session-a",
+            )
+        ]
+        assert llm.calls == 0
+        assert store.get(4, "session-a") is None
+        assert [event["event"] for event in events] == ["text_delta"]
+        assert events[0]["data"]["text"] == (
+            "Preview cancelled. No order was placed."
+        )
+
+    asyncio.run(run())
+
+
+def test_model_cannot_add_cart_without_item_request():
+    class AddLLM:
+        async def stream_chat(self, messages, tools):
+            del messages, tools
+            yield ProviderDelta(
+                tool_call=ToolCall(
+                    id="add",
+                    name="add_to_cart",
+                    arguments={"dish_id": "D0001", "quantity": 1},
+                )
+            )
+
+    async def run():
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: AddLLM(),
+        )
+
+        class Tool:
+            name = "add_to_cart"
+            description = ""
+            inputSchema = {"type": "object"}
+
+        class Session:
+            async def list_tools(self):
+                return type("Result", (), {"tools": [Tool()]})()
+
+        @asynccontextmanager
+        async def mcp_session(_token):
+            yield Session()
+
+        backend._mcp_session = mcp_session
+        events = [
+            event
+            async for event in backend.stream(5, "token", "find a restaurant")
+        ]
+        assert [event["event"] for event in events] == ["text_delta"]
+        assert "only when you ask" in events[0]["data"]["text"]
+
+    asyncio.run(run())
+
+
+def test_assistant_text_cannot_mention_my_instructions():
+    assert "my instructions" not in sanitize_assistant_text(
+        "My instructions say this."
+    ).lower()
 
 
 def test_pending_previews_are_isolated_by_session():

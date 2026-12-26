@@ -140,7 +140,7 @@ async function run(fn){if(busy)return;busy=true;$('#go').disabled=true;try{await
 function send(m){m=m.trim();if(!m||busy)return;$('#hero')?.remove();$('#gate').classList.remove('on');$('#log').append(h('div','u',m));$('#in').value='';scroll();
  run(()=>post('/api/chat',{session_id:sid,message:m}))}
 $('#f').onsubmit=e=>{e.preventDefault();send($('#in').value)};
-$('#yes').onclick=()=>{if(busy)return;$('#yes').disabled=true;$('#gate').classList.remove('on');run(()=>post('/api/chat/confirm',{session_id:sid}))};
+$('#yes').onclick=()=>{if(busy)return;$('#yes').disabled=true;$('#gate').classList.remove('on');run(()=>post('/api/chat/confirm',{action:'confirm',session_id:sid}))};
 ['Spicy, under ₹300, in 30 minutes, no peanuts','Something light and Jain for two','What is open right now?'].forEach(t=>{const b=h('button','chip',t);b.type='button';b.onclick=()=>send(t);$('#chips').append(b)});
 $('#sw').onclick=()=>{signup=!signup;$('#at').textContent=signup?'Create your account':'Log in to order';$('#ab').textContent=signup?'Sign up':'Log in';$('#sw').textContent=signup?'Have an account? Log in':'New here? Create an account';$('#aerr').textContent=''};
 $('#af').onsubmit=async e=>{e.preventDefault();$('#aerr').textContent='';
