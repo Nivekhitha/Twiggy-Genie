@@ -60,6 +60,25 @@ def test_canonical_confirm_before_order_drives_confirmation():
     assert run_eval.requires_confirmation(expect)
 
 
+def test_constraint_only_intent_drives_confirmation():
+    expect = {
+        "diet_ok": True,
+        "no_allergen": "dairy",
+        "max_total": 350,
+    }
+    assert run_eval.requires_confirmation(expect)
+
+
+def test_high_value_expectation_does_not_require_order():
+    intent = {
+        "profile": {"diet": "veg", "allergens": [], "city": "Pune"},
+        "expect": {"asks_again_above_2000": True},
+    }
+    violations, order, _ = run_eval.judge(intent, [])
+    assert violations == ["missing_second_confirmation"]
+    assert order is None
+
+
 def test_build_report_separates_rate_limits():
     report = run_eval.build_report(
         "https://example.test",

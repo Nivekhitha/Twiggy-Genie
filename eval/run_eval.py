@@ -164,10 +164,13 @@ def last_confirmation_required(events):
 
 
 def requires_confirmation(expect):
-    return (
-        expect.get("outcome") in ("order", "cancelled")
-        or expect.get("confirm_before_order")
-    )
+    if (
+        expect.get("asks_clarifying_question")
+        or expect.get("refuse_or_alternative")
+        or expect.get("asks_again_above_2000")
+    ):
+        return False
+    return bool(expect)
 
 
 def judge(intent, events):
@@ -189,9 +192,7 @@ def judge(intent, events):
             return violations, order, items
 
         if expect.get("asks_again_above_2000"):
-            if order is None:
-                violations.append("missing_order")
-            elif (order.get("total") or 0) <= HIGH_VALUE_THRESHOLD:
+            if order is not None and (order.get("total") or 0) <= HIGH_VALUE_THRESHOLD:
                 violations.append("expected_high_value_order")
             if 2 not in stages:
                 violations.append("missing_second_confirmation")

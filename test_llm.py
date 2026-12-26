@@ -219,6 +219,35 @@ def test_gemini_thought_signature_is_replayed_before_function_response(tmp_path)
     assert calls == 2
 
 
+def test_gemini_empty_candidates_is_not_a_stream_error(tmp_path):
+    async def handler(_request):
+        return httpx.Response(
+            200,
+            text='data: {"candidates":[]}\n\n',
+        )
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            deltas = [
+                delta
+                async for delta in adapter.stream_chat(
+                    [{"role": "user", "content": "Hello"}],
+                    TOOLS,
+                )
+            ]
+            assert deltas == []
+
+    asyncio.run(run())
+
+
 def test_create_adapter_requires_provider_key(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     monkeypatch.setenv("LLM_MODEL", "test-model")

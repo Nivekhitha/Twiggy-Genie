@@ -337,7 +337,8 @@ class LLMAdapter:
                 if not line.startswith("data:"):
                     continue
                 chunk = json.loads(line[5:].strip())
-                parts = chunk.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                candidate = (chunk.get("candidates") or [{}])[0]
+                parts = candidate.get("content", {}).get("parts", [])
                 for part in parts:
                     if part.get("text"):
                         yield ProviderDelta(text=part["text"])

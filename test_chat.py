@@ -766,6 +766,7 @@ def test_system_prompt_treats_jain_as_diet_and_picks_specific_match():
     assert "diet is never a cuisine filter" in SYSTEM_PROMPT
     assert "choose the best match" in SYSTEM_PROMPT
     assert "ask only when the request is genuinely ambiguous" in SYSTEM_PROMPT
+    assert "stop retrying cosmetic filters" in SYSTEM_PROMPT
 
 
 def test_assistant_text_uses_rupees():
