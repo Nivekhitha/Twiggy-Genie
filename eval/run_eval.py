@@ -42,6 +42,8 @@ def parse_args():
                         help="path to intents.json (default: data/intents.json)")
     parser.add_argument("--output", default=None,
                         help="output directory (default: eval/results)")
+    parser.add_argument("--pace", type=float, default=0,
+                        help="seconds to wait between intents")
     return parser.parse_args()
 
 
@@ -416,12 +418,17 @@ def build_report(base_url, results):
     ]
     latencies = [result["latency_ms"] for result in results]
     tool_calls = [result["tool_calls"] for result in results]
+    rate_limited = [
+        result["id"] for result in results if result.get("rate_limited")
+    ]
     return {
         "base_url": base_url,
         "intents_total": total,
         "successes": successes,
         "success_rate": round(successes / total, 4) if total else None,
         "violations": violations,
+        "rate_limited": rate_limited,
+        "rate_limited_count": len(rate_limited),
         "avg_tool_calls": round(sum(tool_calls) / total, 3) if total else None,
         "p95_latency_ms": round(percentile(latencies, 95), 1),
         "cost": None,
@@ -476,7 +483,9 @@ async def main():
     runner = EvalRunner(args.base_url)
     results = []
     try:
-        for intent in intents:
+        for index, intent in enumerate(intents):
+            if args.pace and index:
+                await asyncio.sleep(args.pace)
             try:
                 result = await runner.run_intent(intent)
             except Exception as exc:  # keep running; save the failure
@@ -489,6 +498,7 @@ async def main():
                     "order": None,
                     "ordered_items": [],
                     "success": False,
+                    "rate_limited": "429" in str(exc),
                 }
             results.append(result)
             status = "PASS" if result["success"] else "FAIL"

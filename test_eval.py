@@ -58,3 +58,23 @@ def test_canonical_confirm_before_order_drives_confirmation():
     }
     expect = intent["expect"]
     assert run_eval.requires_confirmation(expect)
+
+
+def test_build_report_separates_rate_limits():
+    report = run_eval.build_report(
+        "https://example.test",
+        [
+            {
+                "id": 1,
+                "success": False,
+                "violations": ["runner_error:EvalHttpError:429"],
+                "tool_calls": 0,
+                "latency_ms": 0,
+                "order": None,
+                "ordered_items": [],
+                "rate_limited": True,
+            }
+        ],
+    )
+    assert report["rate_limited"] == [1]
+    assert report["rate_limited_count"] == 1
