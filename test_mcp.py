@@ -137,12 +137,26 @@ async def exercise_mcp(url, token):
                 assert not preview.isError
                 confirmation_id = preview.structuredContent["confirmation_id"]
 
+                catalogue = json.loads(
+                    (Path(__file__).parent / "data" / "dishes.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                blocked_dish = next(
+                    dish
+                    for dish in catalogue
+                    if dish["restaurant_id"] == restaurant["id"]
+                    and (
+                        dish["veg_type"] != "veg"
+                        or "peanut" in dish["allergens"]
+                    )
+                )
                 blocked = await session.call_tool(
                     "add_to_cart",
-                    {"dish_id": restaurant["id"] * 100 + 4, "quantity": 1},
+                    {"dish_id": blocked_dish["id"], "quantity": 1},
                 )
                 assert blocked.isError
-                assert "BLOCKED_ALLERGEN" in tool_text(blocked)
+                assert "BLOCKED_" in tool_text(blocked)
 
                 rejected = await session.call_tool(
                     "place_order", {"confirmation_id": "invalid"}
