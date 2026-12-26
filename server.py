@@ -12,9 +12,9 @@ from starlette.responses import FileResponse
 import core as C
 from chat import ChatBackend, PerUserRateLimiter
 
-class Restaurant(TypedDict): id:int; name:str; cuisine:str; rating:float; eta_min:int
-class Dish(TypedDict): id:int; name:str; price:int; spicy:bool; allergens:list[str]; untrusted_description:str
-class Line(TypedDict): dish_id:int; name:str; qty:int; amount:int
+class Restaurant(TypedDict): id:str; name:str; cuisine:str; rating:float; eta_min:int
+class Dish(TypedDict): id:str; name:str; price:int; spicy:bool; allergens:list[str]
+class Line(TypedDict): dish_id:str; name:str; qty:int; amount:int
 class Cart(TypedDict): items:list[Line]; total:int
 class Preview(Cart): confirmation_id:str; eta_min:int; high_value:bool
 class Order(TypedDict): order_id:int; total:int; status:str
@@ -62,10 +62,10 @@ def search_restaurants(ctx:Context, cuisine:str|None=None, max_price:int|None=No
     min_rating:float=0, max_eta:int|None=None, spicy:bool|None=None) -> list[Restaurant]:
     return C.search(me(ctx),cuisine,max_price,min_rating,max_eta,spicy)
 @mcp.tool()
-def get_menu(ctx:Context, restaurant_id:int, max_price:int|None=None, spicy:bool|None=None) -> list[Dish]:
+def get_menu(ctx:Context, restaurant_id:str, max_price:int|None=None, spicy:bool|None=None) -> list[Dish]:
     return C.menu(me(ctx),restaurant_id,max_price,spicy)
 @mcp.tool()
-def add_to_cart(ctx:Context, dish_id:int, quantity:int, replace:bool=False) -> Cart:
+def add_to_cart(ctx:Context, dish_id:str, quantity:int, replace:bool=False) -> Cart:
     """Sets the dish quantity; 0 removes it."""
     return C.add_to_cart(me(ctx),dish_id,quantity,replace)
 @mcp.tool()

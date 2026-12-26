@@ -34,7 +34,7 @@ def sanitize_for_model(value: Any) -> Any:
                 else sanitize_for_model(item)
             )
             for key, item in value.items()
-            if key not in {"confirmation_id", "untrusted_description"}
+            if key not in {"confirmation_id", "description", "untrusted_description"}
         }
     if isinstance(value, list):
         return [sanitize_for_model(item) for item in value]
