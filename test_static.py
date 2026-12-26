@@ -65,6 +65,18 @@ def test_static_ui_has_post_signup_profile_form():
     assert "if(signup)$('#profile').style.display='flex'" in source
 
 
+def test_static_ui_keeps_confirmation_panel_and_hides_empty_total():
+    source = static_source()
+    send_start = source.index("function send")
+    send_end = source.index("$('#f').onsubmit")
+    send_block = source[send_start:send_end]
+    assert "$('#gate').classList.remove('on')" not in send_block
+    assert "case'preview_dropped'" in source
+    assert "const inr=n=>'₹'" in source
+    assert "if(!it.length)" in source
+    assert "$('#tot').hidden=true" in source
+
+
 def test_static_ui_handles_aligned_events():
     source = static_source()
     for event in (

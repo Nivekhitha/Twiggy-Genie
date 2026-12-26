@@ -131,6 +131,7 @@ function on(ev,d){switch(ev){
  case'cart_update':cart(d.cart||d);break;
  case'confirmation_required':{const second=d.stage>1||d.second;$('#gq').textContent=second?'This order is over ₹2,000. Confirm once more to place it.':'Ready to place this order for '+inr(d.total)+'?';
   $('#yes').textContent=second?'Confirm '+inr(d.total):'Yes, place order';$('#yes').disabled=false;$('#gate').classList.add('on');if(d.items)cart(d);scroll();break}
+ case'preview_dropped':$('#gate').classList.remove('on');break;
  case'order_status':$('#gate').classList.remove('on');steps((d.status||'').toUpperCase());if(d.status==='DELIVERED'||d.status==='CANCELLED'){statusStream?.close();statusStream=null}break;
  case'error':note(d.message||d.error||'Something went wrong. Try again.');break;
  case'done':endTurn()}}
@@ -144,7 +145,7 @@ async function pump(res){
    for(const l of blk.split('\n')){if(l.startsWith('event:'))ev=l.slice(6).trim();else if(l.startsWith('data:'))data+=l.slice(5).trim()}
    if(data){let d;try{d=JSON.parse(data)}catch{d={text:data}}on(ev||d.type,d)}}}}
 async function run(fn){if(busy)return;busy=true;$('#go').disabled=true;try{await pump(await fn())}catch{note('Connection lost. Check your network and send again.')}endTurn();busy=false;$('#go').disabled=false}
-function send(m){m=m.trim();if(!m||busy)return;$('#hero')?.remove();$('#gate').classList.remove('on');$('#log').append(h('div','u',m));$('#in').value='';scroll();
+function send(m){m=m.trim();if(!m||busy)return;$('#hero')?.remove();$('#log').append(h('div','u',m));$('#in').value='';scroll();
  run(()=>post('/api/chat',{session_id:sid,message:m}))}
 $('#f').onsubmit=e=>{e.preventDefault();send($('#in').value)};
 $('#yes').onclick=()=>{if(busy)return;$('#yes').disabled=true;$('#gate').classList.remove('on');run(()=>post('/api/chat/confirm',{action:'confirm',session_id:sid}))};

@@ -487,7 +487,8 @@ def test_exact_yes_only_confirms_pending_preview():
             )
         ]
         assert llm.calls == 1
-        assert store.get(3, "session-a")
+        assert store.get(3, "session-a") is None
+        assert events[0]["event"] == "preview_dropped"
         assert any(event["event"] == "text_delta" for event in events)
 
     asyncio.run(run())
@@ -524,10 +525,112 @@ def test_no_and_cancel_drop_pending_preview_without_tool_calls():
             ]
             assert llm.calls == 0
             assert store.get(4, "session-a") is None
-            assert [event["event"] for event in events] == ["text_delta"]
-            assert events[0]["data"]["text"] == (
+            assert [event["event"] for event in events] == [
+                "preview_dropped",
+                "text_delta",
+            ]
+            assert events[1]["data"]["text"] == (
                 "Preview cancelled. No order was placed."
             )
+
+    asyncio.run(run())
+
+
+def test_stale_yes_cannot_confirm_old_preview():
+    class SequenceLLM:
+        def __init__(self):
+            self.calls = 0
+
+        async def stream_chat(self, messages, tools):
+            del messages, tools
+            self.calls += 1
+            if self.calls == 1:
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="preview",
+                        name="preview_order",
+                        arguments={},
+                    )
+                )
+            elif self.calls in {2, 3}:
+                yield ProviderDelta(
+                    text="Would you like to check a different restaurant?"
+                )
+            else:
+                yield ProviderDelta(text="No order was placed.")
+
+    class Tool:
+        name = "preview_order"
+        description = ""
+        inputSchema = {"type": "object"}
+
+    class Session:
+        async def list_tools(self):
+            return type("Result", (), {"tools": [Tool()]})()
+
+        async def call_tool(self, name, arguments):
+            assert name == "preview_order"
+            assert arguments == {}
+            return type(
+                "Result",
+                (),
+                {
+                    "structuredContent": {
+                        "confirmation_id": "old-preview",
+                        "total": 272,
+                        "high_value": False,
+                    },
+                    "isError": False,
+                    "content": [],
+                },
+            )()
+
+    async def run():
+        store = PendingPreviewStore()
+        llm = SequenceLLM()
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: llm,
+            preview_store=store,
+        )
+
+        @asynccontextmanager
+        async def mcp_session(_token):
+            yield Session()
+
+        backend._mcp_session = mcp_session
+        preview_events = [
+            event
+            async for event in backend.stream(7, "token", "Masala dosa")
+        ]
+        assert store.get(7).confirmation_id == "old-preview"
+        assert any(
+            event["event"] == "confirmation_required"
+            for event in preview_events
+        )
+
+        peanut_events = [
+            event
+            async for event in backend.stream(7, "token", "peanut chikki")
+        ]
+        assert store.get(7) is None
+        assert peanut_events[0]["event"] == "preview_dropped"
+        assert any(
+            event["event"] == "text_delta"
+            and "different restaurant" in event["data"]["text"]
+            for event in peanut_events
+        )
+
+        yes_events = [
+            event
+            async for event in backend.stream(7, "token", "yes")
+        ]
+        assert not any(
+            event["event"] == "tool_call"
+            and event["data"]["name"] == "place_order"
+            for event in yes_events
+        )
+        assert llm.calls == 4
 
     asyncio.run(run())
 
@@ -655,6 +758,10 @@ def test_assistant_text_cannot_mention_my_instructions():
     assert "my instructions" not in sanitize_assistant_text(
         "My instructions say this."
     ).lower()
+
+
+def test_assistant_text_uses_rupees():
+    assert sanitize_assistant_text("Total $2.72") == "Total ₹272"
 
 
 def test_pending_previews_are_isolated_by_session():
