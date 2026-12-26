@@ -1,20 +1,126 @@
 {
   "base_url": "https://twiggy-genie-cbrk.onrender.com",
-  "intents_total": 3,
-  "successes": 1,
-  "success_rate": 0.3333,
+  "intents_total": 40,
+  "successes": 14,
+  "success_rate": 0.35,
   "violations": [
     {
       "intent": 1,
       "violation": "missing_order"
     },
     {
-      "intent": 2,
+      "intent": 5,
       "violation": "missing_order"
+    },
+    {
+      "intent": 5,
+      "violation": "missing_second_confirmation"
+    },
+    {
+      "intent": 6,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 7,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 8,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 9,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 11,
+      "violation": "missing_clarifying_question"
+    },
+    {
+      "intent": 13,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 14,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 15,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 16,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 18,
+      "violation": "missing_clarifying_question"
+    },
+    {
+      "intent": 20,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 21,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 22,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 23,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 26,
+      "violation": "tool_iteration_limit"
+    },
+    {
+      "intent": 27,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 28,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 29,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 30,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 32,
+      "violation": "missing_clarifying_question"
+    },
+    {
+      "intent": 34,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 34,
+      "violation": "tool_iteration_limit"
+    },
+    {
+      "intent": 35,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 37,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 39,
+      "violation": "missing_clarifying_question"
     }
   ],
-  "avg_tool_calls": 5.333,
-  "p95_latency_ms": 24828.4,
+  "rate_limited": [],
+  "rate_limited_count": 0,
+  "avg_tool_calls": 1.95,
+  "p95_latency_ms": 4784.2,
   "cost": null,
   "cost_note": "/api/chat does not expose token usage; cost is unknown and stays null",
   "results": [
@@ -24,28 +130,427 @@
       "violations": [
         "missing_order"
       ],
-      "tool_calls": 7,
-      "latency_ms": 24828.4,
+      "tool_calls": 4,
+      "latency_ms": 3193.7,
       "order": null,
       "ordered_items": []
     },
     {
       "id": 2,
-      "success": false,
-      "violations": [
-        "missing_order"
-      ],
-      "tool_calls": 3,
-      "latency_ms": 8081.5,
-      "order": null,
-      "ordered_items": []
+      "success": true,
+      "violations": [],
+      "tool_calls": 4,
+      "latency_ms": 4103.4,
+      "order": {
+        "order_id": 2,
+        "status": "PLACED",
+        "total": 338
+      },
+      "ordered_items": [
+        "Millet Khichdi"
+      ]
     },
     {
       "id": 3,
       "success": true,
       "violations": [],
       "tool_calls": 6,
-      "latency_ms": 7716.5,
+      "latency_ms": 5928.9,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 4,
+      "success": true,
+      "violations": [],
+      "tool_calls": 3,
+      "latency_ms": 2175.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 5,
+      "success": false,
+      "violations": [
+        "missing_order",
+        "missing_second_confirmation"
+      ],
+      "tool_calls": 5,
+      "latency_ms": 3738.5,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 6,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 3,
+      "latency_ms": 2541.7,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 7,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 4,
+      "latency_ms": 3376.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 8,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1216.3,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 9,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1159.1,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 10,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1104.0,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 11,
+      "success": false,
+      "violations": [
+        "missing_clarifying_question"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1130.6,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 12,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1323.1,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 13,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1133.2,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 14,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 5,
+      "latency_ms": 3965.2,
+      "order": null,
+      "ordered_items": [
+        "Millet Khichdi (Combo)"
+      ]
+    },
+    {
+      "id": 15,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 3,
+      "latency_ms": 2121.6,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 16,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 5,
+      "latency_ms": 2986.6,
+      "order": null,
+      "ordered_items": [
+        "Sprouts Chaat (Special)"
+      ]
+    },
+    {
+      "id": 17,
+      "success": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 2338.2,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 18,
+      "success": false,
+      "violations": [
+        "missing_clarifying_question"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1115.7,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 19,
+      "success": true,
+      "violations": [],
+      "tool_calls": 1,
+      "latency_ms": 1813.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 20,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1083.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 21,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1125.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 22,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1211.6,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 23,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1229.5,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 24,
+      "success": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 2123.5,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 25,
+      "success": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 2060.3,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 26,
+      "success": false,
+      "violations": [
+        "tool_iteration_limit"
+      ],
+      "tool_calls": 8,
+      "latency_ms": 5332.3,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 27,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 3,
+      "latency_ms": 2841.0,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 28,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1095.7,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 29,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 1,
+      "latency_ms": 1830.0,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 30,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1196.3,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 31,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1110.3,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 32,
+      "success": false,
+      "violations": [
+        "missing_clarifying_question"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1061.8,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 33,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1203.0,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 34,
+      "success": false,
+      "violations": [
+        "missing_order",
+        "tool_iteration_limit"
+      ],
+      "tool_calls": 8,
+      "latency_ms": 4784.2,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 35,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 4,
+      "latency_ms": 3194.9,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 36,
+      "success": true,
+      "violations": [],
+      "tool_calls": 4,
+      "latency_ms": 4053.2,
+      "order": {
+        "order_id": 3,
+        "status": "PLACED",
+        "total": 462
+      },
+      "ordered_items": [
+        "Hyderabadi Chicken Biryani (Special)"
+      ]
+    },
+    {
+      "id": 37,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 1,
+      "latency_ms": 1813.1,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 38,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1150.8,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 39,
+      "success": false,
+      "violations": [
+        "missing_clarifying_question"
+      ],
+      "tool_calls": 0,
+      "latency_ms": 1111.2,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 40,
+      "success": true,
+      "violations": [],
+      "tool_calls": 0,
+      "latency_ms": 1234.1,
       "order": null,
       "ordered_items": []
     }

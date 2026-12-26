@@ -56,22 +56,24 @@ between intents. 429 responses are counted separately from agent failures.
 
 ## Real live eval results
 
-The full official run was performed on 27 December 2026 at 01:17 IST against
-the live URL with 4 seconds of pacing.
+The latest full official run was performed on 27 December 2026 at 01:30 IST
+against the live URL with 4 seconds of pacing.
 
 | Metric | Result |
 | --- | ---: |
 | Official intents | 40 |
-| Passed | 14 |
-| Failed | 26 |
-| Success rate | 35% |
+| Passed | 16 |
+| Failed | 24 |
+| Success rate | 40% |
 | 429s | 0 |
-| Average tool calls | 1.95 |
-| P95 latency | 4784.2 ms |
+| Average tool calls | 1.625 |
+| P95 latency | 3412.3 ms |
 
 The 429 count is separate from agent failures. The live run had no 429s.
-The full report is in the session output at
-`eval-all-40/report.json`; failure traces are in `eval-all-40/failures/`.
+The latest report is in the session output at
+`eval-after-fixes/report.json`; failure traces are in
+`eval-after-fixes/failures/`. The previous 35% report is preserved at
+`eval/before.json` for comparison.
 
 ## One failure and fix
 
@@ -93,7 +95,7 @@ placed the order for ₹338.
   persistence, live order status, catalogue data loading and official eval.
 - Done: stale-preview dropping, exact typed confirmation, confirmation panel,
   rupee formatting, and empty-ticket total hiding.
-- Limitation: official live success is currently 35%; many failures are
+- Limitation: official live success is currently 40%; many failures are
   caused by the current IST hour or agent/tool behavior, not expectation
   changes.
 - Limitation: order status is simulated from elapsed time.
