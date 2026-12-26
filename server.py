@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import traceback
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import TypedDict
@@ -128,8 +129,14 @@ def redact_keys(text):
     )
 
 def log_stream_error(exc):
-    message = redact_keys(f"{type(exc).__name__}: {exc}")
-    logger.error("stream_error: %s", message)
+    if isinstance(exc, BaseExceptionGroup):
+        for inner in exc.exceptions:
+            log_stream_error(inner)
+        return
+    formatted = "".join(
+        traceback.format_exception(type(exc), exc, exc.__traceback__)
+    )
+    logger.error("stream_error: %s", redact_keys(formatted.rstrip()))
 
 async def with_heartbeats(events, interval=15):
     queue = asyncio.Queue()

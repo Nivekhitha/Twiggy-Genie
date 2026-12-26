@@ -175,6 +175,51 @@ def test_sse_source_error_is_redacted(caplog):
     asyncio.run(run())
 
 
+def test_stream_error_logs_nested_exception_group_leaves(caplog):
+    caplog.set_level(logging.ERROR, logger=server.__name__)
+
+    def caught(error):
+        try:
+            raise error
+        except BaseException as exc:
+            return exc
+
+    nested = ExceptionGroup(
+        "outer",
+        [
+            caught(ValueError("first api_key=secret-one")),
+            ExceptionGroup(
+                "inner",
+                [caught(RuntimeError("second token=secret-two"))],
+            ),
+        ],
+    )
+    server.log_stream_error(nested)
+
+    assert "ValueError" in caplog.text
+    assert "first api_key=[REDACTED]" in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "second token=[REDACTED]" in caplog.text
+    assert "Traceback (most recent call last)" in caplog.text
+    assert "secret-one" not in caplog.text
+    assert "secret-two" not in caplog.text
+
+
+def test_stream_error_logs_base_exception_group_leaf(caplog):
+    caplog.set_level(logging.ERROR, logger=server.__name__)
+
+    try:
+        raise KeyboardInterrupt("stop")
+    except KeyboardInterrupt as exc:
+        group = BaseExceptionGroup("base", [exc])
+
+    server.log_stream_error(group)
+
+    assert "KeyboardInterrupt" in caplog.text
+    assert "stop" in caplog.text
+    assert "Traceback (most recent call last)" in caplog.text
+
+
 def test_chat_endpoint_rate_limits_per_user(monkeypatch):
     class FakeBackend:
         async def stream(self, user_id, token, message, session_id="default"):
