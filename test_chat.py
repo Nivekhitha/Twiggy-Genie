@@ -204,6 +204,74 @@ def test_typed_yes_requires_exact_trimmed_lowercase_match():
     ) == {"max_total": 300}
 
 
+def test_chat_preserves_gemini_thought_signature():
+    class SignatureLLM:
+        def __init__(self):
+            self.calls = 0
+            self.messages = []
+
+        async def stream_chat(self, messages, tools):
+            del tools
+            self.messages.append(messages)
+            self.calls += 1
+            if self.calls == 1:
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="call-signature",
+                        name="search_restaurants",
+                        arguments={},
+                        thought_signature="sig-123",
+                    )
+                )
+            else:
+                assert messages[-2]["tool_calls"][0]["thought_signature"] == "sig-123"
+                assert messages[-1]["role"] == "tool"
+                yield ProviderDelta(text="done")
+
+    class Tool:
+        name = "search_restaurants"
+        description = ""
+        inputSchema = {"type": "object"}
+
+    class Session:
+        async def list_tools(self):
+            return type("Result", (), {"tools": [Tool()]})()
+
+        async def call_tool(self, name, arguments):
+            assert name == "search_restaurants"
+            assert arguments == {}
+            return type(
+                "Result",
+                (),
+                {
+                    "structuredContent": {"result": []},
+                    "isError": False,
+                    "content": [],
+                },
+            )()
+
+    async def run():
+        llm = SignatureLLM()
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: llm,
+        )
+
+        @asynccontextmanager
+        async def fake_session(_token):
+            yield Session()
+
+        backend._mcp_session = fake_session
+        events = [
+            event
+            async for event in backend.stream(1, "token", "find Chinese food")
+        ]
+        assert events[-1]["event"] == "text_delta"
+        assert llm.calls == 2
+
+    asyncio.run(run())
+
+
 def test_preview_call_uses_only_user_stated_limit():
     class PreviewLLM:
         def __init__(self):

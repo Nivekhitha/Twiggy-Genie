@@ -108,7 +108,8 @@ def test_groq_adapter_records_usage_cost_and_tool_calls(tmp_path):
 
 def test_gemini_adapter_maps_tools_and_usage(tmp_path):
     async def handler(request):
-        assert request.url.params["key"] == "gemini-key"
+        assert request.headers["x-goog-api-key"] == "gemini-key"
+        assert "key" not in request.url.params
         body = json.loads(request.content)
         assert body["tools"][0]["functionDeclarations"][0]["name"] == (
             "search_restaurants"
@@ -145,6 +146,77 @@ def test_gemini_adapter_maps_tools_and_usage(tmp_path):
         assert record["tool_count"] == 1
 
     asyncio.run(run())
+
+
+def test_gemini_thought_signature_is_replayed_before_function_response(tmp_path):
+    calls = 0
+
+    async def handler(request):
+        nonlocal calls
+        calls += 1
+        assert request.headers["x-goog-api-key"] == "gemini-key"
+        assert "key" not in request.url.params
+        if calls == 1:
+            return httpx.Response(
+                200,
+                text=(
+                    'data: {"candidates":[{"content":{"parts":[{"functionCall":'
+                    '{"name":"search_restaurants","args":{"cuisine":"chinese"}},'
+                    '"thoughtSignature":"sig-123"}]}}]}\n\n'
+                ),
+            )
+        body = json.loads(request.content)
+        model_turn, response_turn = body["contents"][-2:]
+        assert model_turn["parts"][0]["functionCall"]["name"] == (
+            "search_restaurants"
+        )
+        assert model_turn["parts"][0]["thoughtSignature"] == "sig-123"
+        assert "functionResponse" in response_turn["parts"][0]
+        return httpx.Response(200, text='data: {"candidates":[{}]}\n\n')
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="gemini",
+                model="test-model",
+                api_key="gemini-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            response = await adapter.complete(
+                [{"role": "user", "content": "Find Chinese food"}],
+                TOOLS,
+            )
+            call = response.tool_calls[0]
+            assert call.thought_signature == "sig-123"
+            messages = [
+                {"role": "user", "content": "Find Chinese food"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": call.id,
+                            "function": {
+                                "name": call.name,
+                                "arguments": json.dumps(call.arguments),
+                            },
+                            "thought_signature": call.thought_signature,
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": call.name,
+                    "content": '{"result": []}',
+                },
+            ]
+            async for _ in adapter.stream_chat(messages, TOOLS):
+                pass
+
+    asyncio.run(run())
+    assert calls == 2
 
 
 def test_create_adapter_requires_provider_key(monkeypatch):
@@ -303,6 +375,6 @@ def test_api_key_is_redacted_from_telemetry(tmp_path):
         record = json.loads(telemetry.read_text(encoding="utf-8"))
         assert attempts == 3
         assert "secret-key" not in record["error"]
-        assert "[REDACTED]" in record["error"]
+        assert "[REDACTED]" not in record["error"]
 
     asyncio.run(run())

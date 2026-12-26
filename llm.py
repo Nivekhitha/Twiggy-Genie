@@ -15,6 +15,7 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    thought_signature: str | None = None
 
 
 @dataclass
@@ -293,7 +294,12 @@ class LLMAdapter:
                         "functionCall": {
                             "name": call["function"]["name"],
                             "args": json.loads(call["function"]["arguments"]),
-                        }
+                        },
+                        **(
+                            {"thoughtSignature": call["thought_signature"]}
+                            if call.get("thought_signature")
+                            else {}
+                        ),
                     }
                     for call in message["tool_calls"]
                 ]
@@ -323,7 +329,8 @@ class LLMAdapter:
             "POST",
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model}:streamGenerateContent",
-            params={"key": self.api_key, "alt": "sse"},
+            params={"alt": "sse"},
+            headers={"x-goog-api-key": self.api_key},
             json=payload,
         ) as response:
             async for line in response.aiter_lines():
@@ -341,6 +348,7 @@ class LLMAdapter:
                                 id=f"gemini-{self._gemini_call_count}",
                                 name=call["name"],
                                 arguments=call.get("args") or {},
+                                thought_signature=part.get("thoughtSignature"),
                             )
                         )
                         self._gemini_call_count += 1
@@ -430,7 +438,7 @@ class LLMAdapter:
         response = await self.client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model}:generateContent",
-            params={"key": self.api_key},
+            headers={"x-goog-api-key": self.api_key},
             json=payload,
         )
         response.raise_for_status()
