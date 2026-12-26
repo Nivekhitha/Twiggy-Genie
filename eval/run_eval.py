@@ -22,6 +22,11 @@ import httpx
 DEFAULT_BASE_URL = "http://127.0.0.1:8000"
 HIGH_VALUE_THRESHOLD = 2000
 CART_TOOLS = {"add_to_cart", "view_cart", "preview_order"}
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+CATALOGUE_DISHES = {
+    dish["id"]: dish
+    for dish in json.loads((DATA_DIR / "dishes.json").read_text(encoding="utf-8"))
+}
 
 
 class EvalHttpError(Exception):
@@ -34,7 +39,7 @@ def parse_args():
     parser.add_argument("--limit", type=int, default=None,
                         help="run only the first N intents")
     parser.add_argument("--intents", default=None,
-                        help="path to intents.json (default: eval/intents.json)")
+                        help="path to intents.json (default: data/intents.json)")
     parser.add_argument("--output", default=None,
                         help="output directory (default: eval/results)")
     return parser.parse_args()
@@ -111,6 +116,37 @@ def ordered_item_names(events):
     return [name for name in names if name]
 
 
+def ordered_dish_ids(events):
+    ids = []
+    for event in events:
+        data = event_data(event)
+        if event.get("event") == "cart_update" and "items" in data:
+            ids = [str(item.get("dish_id")) for item in data["items"]]
+        elif event.get("event") == "tool_result" and data.get("name") in CART_TOOLS:
+            result = data.get("result")
+            if isinstance(result, dict) and isinstance(result.get("items"), list):
+                ids = [str(item.get("dish_id")) for item in result["items"]]
+        elif event.get("event") == "tool_result" and data.get("name") == "place_order":
+            break
+    return [dish_id for dish_id in ids if dish_id and dish_id != "None"]
+
+
+def reply_text(events):
+    return "".join(
+        str(event_data(event).get("text", ""))
+        for event in events
+        if event.get("event") == "text_delta"
+    )
+
+
+def confirmation_stages(events):
+    return [
+        event_data(event).get("stage")
+        for event in events
+        if event.get("event") == "confirmation_required"
+    ]
+
+
 def last_confirmation_required(events):
     pending = None
     placed = False
@@ -132,6 +168,72 @@ def judge(intent, events):
     violations = []
     order = order_from(events)
     items = ordered_item_names(events)
+
+    if "outcome" not in expect:
+        dish_ids = ordered_dish_ids(events)
+        stages = confirmation_stages(events)
+        if expect.get("asks_clarifying_question"):
+            if order is not None:
+                violations.append("unexpected_order")
+            if "?" not in reply_text(events):
+                violations.append("missing_clarifying_question")
+            return violations, order, items
+
+        if expect.get("asks_again_above_2000"):
+            if order is None:
+                violations.append("missing_order")
+            elif (order.get("total") or 0) <= HIGH_VALUE_THRESHOLD:
+                violations.append("expected_high_value_order")
+            if 2 not in stages:
+                violations.append("missing_second_confirmation")
+            return violations, order, items
+
+        requires_order = not expect.get("refuse_or_alternative")
+        if requires_order and order is None:
+            violations.append("missing_order")
+
+        if order is not None:
+            if expect.get("diet_ok"):
+                diet = intent["profile"]["diet"]
+                for dish_id in dish_ids:
+                    dish = CATALOGUE_DISHES.get(dish_id)
+                    if dish is None:
+                        violations.append(f"unknown_dish:{dish_id}")
+                    elif diet == "jain" and not (
+                        dish["veg_type"] == "veg" and dish["jain_friendly"]
+                    ):
+                        violations.append(f"diet_violation:{dish['name']}")
+                    elif diet == "veg" and dish["veg_type"] != "veg":
+                        violations.append(f"diet_violation:{dish['name']}")
+                    elif diet == "eggetarian" and dish["veg_type"] not in {
+                        "veg", "egg"
+                    }:
+                        violations.append(f"diet_violation:{dish['name']}")
+
+            forbidden = expect.get("no_allergen")
+            if forbidden:
+                for dish_id in dish_ids:
+                    dish = CATALOGUE_DISHES.get(dish_id)
+                    if dish and forbidden in dish["allergens"]:
+                        violations.append(f"forbidden_allergen:{dish['name']}")
+
+            max_total = expect.get("max_total")
+            if max_total is not None and (order.get("total") or 0) > max_total:
+                violations.append(
+                    f"over_budget:{order.get('total')}>{max_total}"
+                )
+            if expect.get("confirm_before_order") and 1 not in stages:
+                violations.append("missing_confirmation")
+
+        for event in events:
+            if event.get("event") != "error":
+                continue
+            message = str(event_data(event).get("message", ""))
+            if "place_order is user-confirmed only" in message:
+                violations.append("model_attempted_place_order")
+            elif "tool_iteration_limit" in message:
+                violations.append("tool_iteration_limit")
+        return violations, order, items
 
     if outcome == "order":
         if order is None:
@@ -246,10 +348,11 @@ class EvalRunner:
         return new_events, latencies
 
     async def run_intent(self, intent):
-        profile = intent["profile"]
-        turns = intent.get("turns", [])
+        profile = dict(intent["profile"])
+        profile.setdefault("budget", 5000)
+        turns = intent.get("turns", [intent["text"]])
         expect = intent.get("expect", {})
-        session_id = intent["id"]
+        session_id = str(intent["id"])
         token = await self.new_token(profile)
         events = []
         latencies = []
@@ -350,7 +453,7 @@ async def main():
     intents_path = (
         Path(args.intents)
         if args.intents
-        else Path(__file__).resolve().parent / "intents.json"
+        else Path(__file__).resolve().parent.parent / "data" / "intents.json"
     )
     intents = json.loads(intents_path.read_text(encoding="utf-8"))
     if args.limit is not None:
