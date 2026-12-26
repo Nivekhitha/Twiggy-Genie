@@ -3,6 +3,7 @@ import json
 from contextlib import asynccontextmanager
 
 from chat import ChatBackend, ConversationStore, PendingPreview, PendingPreviewStore
+from chat import SYSTEM_PROMPT
 from chat import sanitize_assistant_text, sanitize_for_model
 from llm import ProviderDelta, ToolCall
 from test_mcp import start_server
@@ -758,6 +759,13 @@ def test_assistant_text_cannot_mention_my_instructions():
     assert "my instructions" not in sanitize_assistant_text(
         "My instructions say this."
     ).lower()
+
+
+def test_system_prompt_treats_jain_as_diet_and_picks_specific_match():
+    assert "Jain is a diet, not a cuisine" in SYSTEM_PROMPT
+    assert "diet is never a cuisine filter" in SYSTEM_PROMPT
+    assert "choose the best match" in SYSTEM_PROMPT
+    assert "ask only when the request is genuinely ambiguous" in SYSTEM_PROMPT
 
 
 def test_assistant_text_uses_rupees():

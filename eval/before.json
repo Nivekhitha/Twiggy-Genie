@@ -1,0 +1,53 @@
+{
+  "base_url": "https://twiggy-genie-cbrk.onrender.com",
+  "intents_total": 3,
+  "successes": 1,
+  "success_rate": 0.3333,
+  "violations": [
+    {
+      "intent": 1,
+      "violation": "missing_order"
+    },
+    {
+      "intent": 2,
+      "violation": "missing_order"
+    }
+  ],
+  "avg_tool_calls": 5.333,
+  "p95_latency_ms": 24828.4,
+  "cost": null,
+  "cost_note": "/api/chat does not expose token usage; cost is unknown and stays null",
+  "results": [
+    {
+      "id": 1,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 7,
+      "latency_ms": 24828.4,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 2,
+      "success": false,
+      "violations": [
+        "missing_order"
+      ],
+      "tool_calls": 3,
+      "latency_ms": 8081.5,
+      "order": null,
+      "ordered_items": []
+    },
+    {
+      "id": 3,
+      "success": true,
+      "violations": [],
+      "tool_calls": 6,
+      "latency_ms": 7716.5,
+      "order": null,
+      "ordered_items": []
+    }
+  ]
+}
