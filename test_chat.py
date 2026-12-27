@@ -5,7 +5,14 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 
-from chat import ChatBackend, ConversationStore, PendingPreview, PendingPreviewStore
+from chat import (
+    ChatBackend,
+    ConversationStore,
+    PendingPreview,
+    PendingPreviewStore,
+    _matching_menu_items,
+    _model_tool_result,
+)
 from chat import QUOTA_MESSAGE, SYSTEM_PROMPT
 from chat import sanitize_assistant_text, sanitize_for_model
 from llm import ProviderDelta, ToolCall
@@ -258,6 +265,201 @@ def test_gemini_429_and_groq_failure_show_friendly_quota_message():
                 "data": {"text": QUOTA_MESSAGE},
             }
         ]
+
+    asyncio.run(run())
+
+
+def test_gemini_413_shows_friendly_quota_message():
+    class GeminiLLM:
+        provider = "gemini"
+
+        async def stream_chat(self, _messages, _tools):
+            request = httpx.Request("POST", "https://example.test")
+            response = httpx.Response(413, request=request)
+            raise httpx.HTTPStatusError(
+                "too large",
+                request=request,
+                response=response,
+            )
+            yield
+
+    class Session:
+        async def list_tools(self):
+            return type("Result", (), {"tools": []})()
+
+    async def run():
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: GeminiLLM(),
+        )
+
+        @asynccontextmanager
+        async def fake_session(_token):
+            yield Session()
+
+        backend._mcp_session = fake_session
+        events = [
+            event
+            async for event in backend.stream(1, "token", "Find food")
+        ]
+        assert events == [
+            {
+                "event": "text_delta",
+                "data": {"text": QUOTA_MESSAGE},
+            }
+        ]
+
+    asyncio.run(run())
+
+
+def test_model_tool_result_shrinks_search_and_matching_menu():
+    search = {
+        "result": [
+            {
+                "id": f"R{index}",
+                "name": f"Restaurant {index}",
+                "eta_min": 20,
+                "rating": 4.5,
+                "cuisine": "biryani",
+            }
+            for index in range(8)
+        ]
+    }
+    assert len(_model_tool_result("search_restaurants", search, "")["result"]) == 5
+    assert set(_model_tool_result(
+        "search_restaurants",
+        search,
+        "",
+    )["result"][0]) == {"id", "name", "eta_min", "rating"}
+
+    menu = {
+        "result": [
+            {
+                "id": f"D{index}",
+                "name": "Chicken Biryani" if index == 0 else "Paneer",
+                "price": 300,
+                "allergens": ["dairy"],
+                "spicy": True,
+            }
+            for index in range(20)
+        ]
+    }
+    model_menu = _model_tool_result(
+        "get_menu",
+        menu,
+        "chicken biriyani",
+    )
+    assert model_menu == {
+        "result": [{"id": "D0", "name": "Chicken Biryani", "price": 300}]
+    }
+    assert _matching_menu_items(
+        "chicken biriyani",
+        menu["result"],
+    )[0]["name"] == "Chicken Biryani"
+
+
+def test_two_menus_keep_latest_full_and_stop_third():
+    class MenuLLM:
+        calls = 0
+
+        async def stream_chat(self, messages, _tools):
+            self.calls += 1
+            if self.calls == 1:
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="call-1",
+                        name="get_menu",
+                        arguments={"restaurant_id": "R1"},
+                    )
+                )
+            elif self.calls == 2:
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="call-2",
+                        name="get_menu",
+                        arguments={"restaurant_id": "R2"},
+                    )
+                )
+            elif self.calls == 3:
+                menu_contents = [
+                    message["content"]
+                    for message in messages
+                    if message.get("role") == "tool"
+                    and message.get("name") == "get_menu"
+                ]
+                assert "previous menu omitted" in menu_contents[0]
+                assert "Chicken Biryani" in menu_contents[1]
+                yield ProviderDelta(
+                    tool_call=ToolCall(
+                        id="call-3",
+                        name="get_menu",
+                        arguments={"restaurant_id": "R3"},
+                    )
+                )
+            else:
+                assert json.loads(messages[-1]["content"]) == {
+                    "error": "menu_search_limit"
+                }
+                yield ProviderDelta(text="done")
+
+    class Tool:
+        name = "get_menu"
+        description = ""
+        inputSchema = {"type": "object"}
+
+    class Session:
+        calls = []
+
+        async def list_tools(self):
+            return type("Result", (), {"tools": [Tool()]})()
+
+        async def call_tool(self, name, arguments):
+            assert name == "get_menu"
+            self.calls.append(arguments["restaurant_id"])
+            return type(
+                "Result",
+                (),
+                {
+                    "structuredContent": {
+                        "result": [
+                            {
+                                "id": "D1",
+                                "name": "Chicken Biryani",
+                                "price": 300,
+                                "allergens": [],
+                            }
+                        ]
+                    },
+                    "isError": False,
+                    "content": [],
+                },
+            )()
+
+    async def run():
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            adapter_factory=lambda _: MenuLLM(),
+        )
+
+        @asynccontextmanager
+        async def fake_session(_token):
+            yield session
+
+        session = Session()
+        backend._mcp_session = fake_session
+        events = [
+            event
+            async for event in backend.stream(
+                1,
+                "token",
+                "chicken biriyani",
+            )
+        ]
+        assert session.calls == ["R1", "R2"]
+        assert events[-1] == {
+            "event": "text_delta",
+            "data": {"text": "done"},
+        }
 
     asyncio.run(run())
 

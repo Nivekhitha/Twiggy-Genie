@@ -394,6 +394,86 @@ def test_stream_chat_yields_text_deltas_and_retries(tmp_path):
     asyncio.run(run())
 
 
+def test_429_honors_retry_after_and_retries_once(tmp_path, monkeypatch):
+    attempts = 0
+    sleeps = []
+
+    async def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "5"},
+                text="slow down",
+            )
+        return httpx.Response(
+            200,
+            text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+            + "data: [DONE]\n\n",
+        )
+
+    async def no_sleep(seconds):
+        sleeps.append(seconds)
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="groq",
+                model="test-model",
+                api_key="groq-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            deltas = [
+                delta
+                async for delta in adapter.stream_chat(
+                    [{"role": "user", "content": "Hello"}],
+                    TOOLS,
+                )
+            ]
+            assert "".join(delta.text for delta in deltas) == "ok"
+
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
+    asyncio.run(run())
+    assert attempts == 2
+    assert sleeps == [5.0]
+
+
+def test_429_retries_once_then_raises(tmp_path, monkeypatch):
+    attempts = 0
+
+    async def handler(_request):
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(429, text="slow down")
+
+    async def no_sleep(_seconds):
+        pass
+
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            adapter = llm.LLMAdapter(
+                provider="groq",
+                model="test-model",
+                api_key="groq-key",
+                client=client,
+                telemetry_path=str(tmp_path / "telemetry.jsonl"),
+            )
+            with pytest.raises(httpx.HTTPStatusError):
+                async for _ in adapter.stream_chat(
+                    [{"role": "user", "content": "Hello"}],
+                    TOOLS,
+                ):
+                    pass
+
+    monkeypatch.setattr(llm.asyncio, "sleep", no_sleep)
+    asyncio.run(run())
+    assert attempts == 2
+
+
 def test_gemini_stream_retries_read_timeout(tmp_path, monkeypatch):
     attempts = 0
 

@@ -46,6 +46,92 @@ QUOTA_MESSAGE = (
     "Please try again shortly."
 )
 
+MENU_REQUEST_VARIANTS = {
+    "biriyani": "biryani",
+    "biriani": "biryani",
+    "vegetarian": "veg",
+}
+REQUEST_STOPWORDS = {
+    "a", "an", "and", "for", "food", "get", "i", "it", "me", "my",
+    "no", "of", "or", "order", "please", "the", "to", "with", "want",
+}
+
+
+def _request_terms(message: str) -> list[str]:
+    words = re.findall(r"[a-z]+", message.lower())
+    terms = []
+    for word in words:
+        if word in REQUEST_STOPWORDS or word.isdigit():
+            continue
+        word = MENU_REQUEST_VARIANTS.get(word, word)
+        if word not in terms:
+            terms.append(word)
+    return terms
+
+
+def _matching_menu_items(message: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    terms = _request_terms(message)
+    if not terms:
+        return items[:12]
+    scored = []
+    for item in items:
+        name = str(item.get("name", "")).lower()
+        normalized = re.sub(
+            r"\b(biriyani|biriani)\b",
+            "biryani",
+            name,
+        )
+        score = sum(term in normalized for term in terms)
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda entry: entry[0], reverse=True)
+    matched = [item for _, item in scored[:12]]
+    return matched or items[:12]
+
+
+def _model_tool_result(
+    call_name: str,
+    structured: dict[str, Any],
+    message: str,
+) -> dict[str, Any]:
+    result = structured.get("result")
+    if call_name == "search_restaurants" and isinstance(result, list):
+        return {
+            "result": [
+                {
+                    key: item[key]
+                    for key in ("id", "name", "eta_min", "rating")
+                    if key in item
+                }
+                for item in result[:5]
+            ]
+        }
+    if call_name == "get_menu" and isinstance(result, list):
+        return {
+            "result": [
+                {
+                    key: item[key]
+                    for key in ("id", "name", "price")
+                    if key in item
+                }
+                for item in _matching_menu_items(message, result)
+            ]
+        }
+    return sanitize_for_model(structured)
+
+
+def _keep_latest_menu_full(provider_messages: list[dict[str, Any]]) -> None:
+    menu_indexes = [
+        index
+        for index, message in enumerate(provider_messages)
+        if message.get("role") == "tool" and message.get("name") == "get_menu"
+    ]
+    for index in menu_indexes[:-1]:
+        provider_messages[index]["content"] = json.dumps(
+            {"result": "previous menu omitted"},
+            sort_keys=True,
+        )
+
 
 def sanitize_for_model(value: Any) -> Any:
     if isinstance(value, dict):
@@ -231,6 +317,9 @@ class ChatBackend:
         provider_messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
         assistant_text = []
         tool_ran = False
+        menu_call_count = 0
+        matching_dish_found = False
+        menu_limit_reached = False
 
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(20.0, connect=5.0)
@@ -263,6 +352,12 @@ class ChatBackend:
                             )
                         ]
                     except Exception as exc:
+                        if self._is_413(exc):
+                            yield {
+                                "event": "text_delta",
+                                "data": {"text": QUOTA_MESSAGE},
+                            }
+                            return
                         if (
                             tool_ran
                             or getattr(adapter, "provider", None) != "gemini"
@@ -334,10 +429,25 @@ class ChatBackend:
                                 message,
                                 call.arguments,
                             )
+                        if call.name == "get_menu" and menu_limit_reached:
+                            provider_messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": call.id,
+                                    "name": call.name,
+                                    "content": json.dumps(
+                                        {"error": "menu_search_limit"},
+                                        sort_keys=True,
+                                    ),
+                                }
+                            )
+                            continue
                         yield {
                             "event": "tool_call",
                             "data": {"name": call.name, "arguments": call.arguments},
                         }
+                        if call.name == "get_menu":
+                            menu_call_count += 1
                         tool_ran = True
                         result = await session.call_tool(call.name, call.arguments)
                         structured = result.structuredContent or {}
@@ -369,7 +479,11 @@ class ChatBackend:
                             "event": "tool_result",
                             "data": {"name": call.name, "result": structured},
                         }
-                        model_result = sanitize_for_model(structured)
+                        model_result = _model_tool_result(
+                            call.name,
+                            structured,
+                            message,
+                        )
                         provider_messages.append(
                             {
                                 "role": "tool",
@@ -381,6 +495,15 @@ class ChatBackend:
                                 ),
                             }
                         )
+                        if call.name == "get_menu":
+                            result_items = structured.get("result")
+                            if isinstance(result_items, list):
+                                matching_dish_found = bool(
+                                    _matching_menu_items(message, result_items)
+                                ) or matching_dish_found
+                            if matching_dish_found and menu_call_count >= 2:
+                                menu_limit_reached = True
+                            _keep_latest_menu_full(provider_messages)
 
                         if call.name == "add_to_cart":
                             self.preview_store.clear(user_id, session_id)
@@ -421,6 +544,13 @@ class ChatBackend:
         return (
             isinstance(exc, httpx.HTTPStatusError)
             and exc.response.status_code == 429
+        )
+
+    @staticmethod
+    def _is_413(exc: Exception) -> bool:
+        return (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code == 413
         )
 
     async def _cart_update(self, session: ClientSession) -> AsyncIterator[dict[str, Any]]:
