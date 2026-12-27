@@ -34,7 +34,9 @@ chat_rate_limiter = PerUserRateLimiter(
     max_requests=int(os.getenv("CHAT_RATE_LIMIT","20")),
     window_seconds=float(os.getenv("CHAT_RATE_WINDOW_SECONDS","60")),
 )
-STATIC_INDEX = Path(__file__).with_name("static")/"index.html"
+STATIC_DIR = Path(__file__).with_name("static")
+CHAT_INDEX = STATIC_DIR/"index.html"
+LANDING_DIR = STATIC_DIR/"landing"
 SESSION_COOKIE = "twiggy_session"
 
 def request_token(req):
@@ -111,7 +113,28 @@ async def health(req:Request):
 @mcp.custom_route("/", methods=["GET"])
 async def index(req:Request):
     del req
-    return FileResponse(STATIC_INDEX)
+    return FileResponse(LANDING_DIR/"index.html")
+
+@mcp.custom_route("/app", methods=["GET"])
+async def app_page(req:Request):
+    del req
+    return FileResponse(CHAT_INDEX)
+
+@mcp.custom_route("/landing", methods=["GET"])
+@mcp.custom_route("/landing/{path:path}", methods=["GET"])
+async def landing(req:Request):
+    path = req.path_params.get("path","")
+    landing_root = LANDING_DIR.resolve()
+    file = (LANDING_DIR/path).resolve()
+    try:
+        file.relative_to(landing_root)
+    except ValueError:
+        return JSONResponse({"error":"NOT_FOUND"},status_code=404)
+    if not path:
+        file = LANDING_DIR/"index.html"
+    if not file.is_file():
+        return JSONResponse({"error":"NOT_FOUND"},status_code=404)
+    return FileResponse(file)
 
 def format_sse(event):
     return (

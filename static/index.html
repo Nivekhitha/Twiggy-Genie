@@ -161,6 +161,15 @@ $('#pf').onsubmit=async e=>{e.preventDefault();$('#perr').textContent='';
  const r=await post('/api/auth/profile',body).catch(()=>null);
  if(r&&r.ok){$('#profile').style.display='none';$('#in').focus()}
  else $('#perr').textContent=r&&r.status===401?'Please sign in again.':'Could not save profile. Check the fields.'};
-if(sessionStorage.getItem('in'))$('#auth').style.display='none';
+const hash=location.hash.slice(1);
+if(hash==='login'||hash==='signup'){
+ signup=hash==='signup';
+ $('#at').textContent=signup?'Create your account':'Log in to order';
+ $('#ab').textContent=signup?'Sign up':'Log in';
+ $('#sw').textContent=signup?'Have an account? Log in':'New here? Create an account';
+ $('#auth').style.display='flex';
+}else if(sessionStorage.getItem('in'))$('#auth').style.display='none';
+const ask=new URLSearchParams(location.search).get('ask');
+if(ask)$('#in').value=ask;
 steps('');
 </script></body></html>

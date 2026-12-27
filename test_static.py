@@ -24,8 +24,44 @@ def test_static_index_is_served_from_root():
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("text/html")
             assert "Twiggy Genie" in response.text
+            assert "/landing/assets/" in response.text
 
     asyncio.run(run())
+
+
+def test_app_and_landing_routes():
+    async def run():
+        transport = httpx.ASGITransport(app=server.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://test",
+        ) as client:
+            app = await client.get("/app")
+            assert app.status_code == 200
+            assert "What are we eating?" in app.text
+
+            app_prefill = await client.get("/app", params={"ask": "Spicy"})
+            assert app_prefill.status_code == 200
+            assert "What are we eating?" in app_prefill.text
+
+            landing = await client.get("/landing/")
+            assert landing.status_code == 200
+            assert "/landing/assets/" in landing.text
+
+            asset = await client.get("/landing/assets/index-BOVXFYuH.css")
+            assert asset.status_code == 200
+            assert asset.headers["content-type"].startswith("text/css")
+
+    asyncio.run(run())
+
+
+def test_app_prefill_and_auth_hash_logic():
+    source = static_source()
+    assert "new URLSearchParams(location.search).get('ask')" in source
+    assert "if(ask)$('#in').value=ask" in source
+    assert "hash==='login'||hash==='signup'" in source
+    assert "signup=hash==='signup'" in source
+    assert "$('#auth').style.display='flex'" in source
 
 
 def test_static_ui_uses_textcontent_only():
