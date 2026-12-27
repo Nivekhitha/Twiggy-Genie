@@ -29,6 +29,7 @@ SYSTEM_PROMPT = (
     "what the user wants to make two of; do not preview or order. When matching menu "
     "options are already available, add and preview the best match instead of asking "
     "for an unnecessary alternative. "
+    "If a cuisine-specific search returns no match, retry once with cuisine omitted. "
     "After one broad search returns no match, stop retrying cosmetic filters; "
     "choose the best available alternative or explain that no match is available. "
     "Always use rupees (₹) for amounts; never use dollar notation. "

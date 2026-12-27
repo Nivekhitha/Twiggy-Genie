@@ -767,6 +767,7 @@ def test_system_prompt_treats_jain_as_diet_and_picks_specific_match():
     assert "choose the best match" in SYSTEM_PROMPT
     assert "ask only when the request is genuinely ambiguous" in SYSTEM_PROMPT
     assert "stop retrying cosmetic filters" in SYSTEM_PROMPT
+    assert "cuisine-specific search returns no match" in SYSTEM_PROMPT
     assert "make it two" in SYSTEM_PROMPT
     assert "add and preview the best match" in SYSTEM_PROMPT
 

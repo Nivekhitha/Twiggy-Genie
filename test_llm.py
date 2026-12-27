@@ -479,7 +479,7 @@ def test_api_key_is_redacted_from_telemetry(tmp_path):
                 async for _ in adapter.stream_chat([], TOOLS):
                     pass
         record = json.loads(telemetry.read_text(encoding="utf-8"))
-        assert attempts == 3
+        assert attempts == 5
         assert "secret-key" not in record["error"]
         assert "[REDACTED]" not in record["error"]
 

@@ -177,7 +177,7 @@ class LLMAdapter:
         url: str,
         **kwargs: Any,
     ) -> AsyncGenerator[httpx.Response, None]:
-        attempts = min(3, max(1, int(os.getenv("LLM_MAX_RETRIES", "3"))))
+        attempts = min(5, max(1, int(os.getenv("LLM_MAX_RETRIES", "5"))))
         timeout = httpx.Timeout(60.0, connect=10.0, read=60.0)
         for attempt in range(attempts):
             try:
