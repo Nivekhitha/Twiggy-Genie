@@ -342,6 +342,14 @@ def test_create_adapter_uses_configured_telemetry_path(monkeypatch):
     assert adapter.telemetry_path.as_posix() == "custom/telemetry.jsonl"
 
 
+def test_create_groq_fallback_adapter_uses_expected_model(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    adapter = llm.create_groq_fallback_adapter(httpx.AsyncClient())
+    assert adapter.provider == "groq"
+    assert adapter.model == "openai/gpt-oss-120b"
+    assert adapter.api_key == "test-key"
+
+
 def test_stream_chat_yields_text_deltas_and_retries(tmp_path):
     attempts = 0
 

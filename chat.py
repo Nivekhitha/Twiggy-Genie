@@ -13,7 +13,11 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from llm import LLMAdapter, create_llm_adapter
+from llm import (
+    LLMAdapter,
+    create_groq_fallback_adapter,
+    create_llm_adapter,
+)
 
 
 SYSTEM_PROMPT = (
@@ -35,6 +39,11 @@ SYSTEM_PROMPT = (
     "choose the best available alternative or explain that no match is available. "
     "Always use rupees (₹) for amounts; never use dollar notation. "
     "Never claim an order was placed unless the server returned a place_order result."
+)
+
+QUOTA_MESSAGE = (
+    "The AI service is temporarily unavailable because its quota was reached. "
+    "Please try again shortly."
 )
 
 
@@ -146,12 +155,19 @@ class ChatBackend:
         self,
         mcp_url: str,
         adapter_factory: Callable[[httpx.AsyncClient], LLMAdapter] | None = None,
+        fallback_adapter_factory: Callable[
+            [httpx.AsyncClient],
+            LLMAdapter,
+        ] | None = None,
         history_store: ConversationStore | None = None,
         preview_store: PendingPreviewStore | None = None,
         max_iterations: int = 8,
     ):
         self.mcp_url = mcp_url.rstrip("/")
         self.adapter_factory = adapter_factory or create_llm_adapter
+        self.fallback_adapter_factory = (
+            fallback_adapter_factory or create_groq_fallback_adapter
+        )
         self.history_store = history_store or ConversationStore()
         self.preview_store = preview_store or PendingPreviewStore()
         self.max_iterations = max_iterations
@@ -214,6 +230,7 @@ class ChatBackend:
         history = self.history_store.history(user_id)
         provider_messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
         assistant_text = []
+        tool_ran = False
 
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(20.0, connect=5.0)
@@ -237,10 +254,38 @@ class ChatBackend:
                 for _ in range(self.max_iterations):
                     text_parts = []
                     tool_calls = []
-                    async for delta in adapter.stream_chat(
-                        provider_messages,
-                        tool_schemas,
-                    ):
+                    try:
+                        deltas = [
+                            delta
+                            async for delta in adapter.stream_chat(
+                                provider_messages,
+                                tool_schemas,
+                            )
+                        ]
+                    except Exception as exc:
+                        if (
+                            tool_ran
+                            or getattr(adapter, "provider", None) != "gemini"
+                            or not self._is_429(exc)
+                        ):
+                            raise
+                        try:
+                            fallback = self.fallback_adapter_factory(provider_client)
+                            deltas = [
+                                delta
+                                async for delta in fallback.stream_chat(
+                                    provider_messages,
+                                    tool_schemas,
+                                )
+                            ]
+                        except Exception:
+                            yield {
+                                "event": "text_delta",
+                                "data": {"text": QUOTA_MESSAGE},
+                            }
+                            return
+
+                    for delta in deltas:
                         if delta.text:
                             text = sanitize_assistant_text(delta.text)
                             text_parts.append(text)
@@ -293,6 +338,7 @@ class ChatBackend:
                             "event": "tool_call",
                             "data": {"name": call.name, "arguments": call.arguments},
                         }
+                        tool_ran = True
                         result = await session.call_tool(call.name, call.arguments)
                         structured = result.structuredContent or {}
                         if result.isError:
@@ -369,6 +415,13 @@ class ChatBackend:
                     }
 
         self.history_store.append(user_id, "assistant", "".join(assistant_text))
+
+    @staticmethod
+    def _is_429(exc: Exception) -> bool:
+        return (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code == 429
+        )
 
     async def _cart_update(self, session: ClientSession) -> AsyncIterator[dict[str, Any]]:
         result = await session.call_tool("view_cart", {})

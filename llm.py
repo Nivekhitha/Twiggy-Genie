@@ -523,6 +523,29 @@ def create_llm_adapter(
     )
 
 
+def create_groq_fallback_adapter(
+    client: httpx.AsyncClient,
+    telemetry_path: str | None = None,
+) -> LLMAdapter:
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("GROQ_API_KEY is required")
+    input_cost = _optional_float("LLM_INPUT_COST_PER_MILLION")
+    output_cost = _optional_float("LLM_OUTPUT_COST_PER_MILLION")
+    return LLMAdapter(
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        api_key=api_key,
+        client=client,
+        telemetry_path=telemetry_path or os.getenv(
+            "LLM_TELEMETRY_PATH",
+            "telemetry.jsonl",
+        ),
+        input_cost_per_million=input_cost,
+        output_cost_per_million=output_cost,
+    )
+
+
 def _optional_float(name: str) -> float | None:
     value = os.getenv(name)
     if value is None or not value.strip():
