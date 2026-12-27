@@ -1148,12 +1148,89 @@ def test_system_prompt_treats_jain_as_diet_and_picks_specific_match():
     assert "Jain is a diet, not a cuisine" in SYSTEM_PROMPT
     assert "diet is never a cuisine filter" in SYSTEM_PROMPT
     assert "choose the best match" in SYSTEM_PROMPT
-    assert "call add_to_cart with that quantity" in SYSTEM_PROMPT
+    assert "change the quantity of the same dish" in SYSTEM_PROMPT
+    assert "call view_cart and use its dish_id" in SYSTEM_PROMPT
+    assert "use the dish_id from the last order in server history" in SYSTEM_PROMPT
+    assert "Never search for a new dish" in SYSTEM_PROMPT
     assert "ask only when the request is genuinely ambiguous" in SYSTEM_PROMPT
     assert "stop retrying cosmetic filters" in SYSTEM_PROMPT
     assert "cuisine-specific search returns no match" in SYSTEM_PROMPT
     assert "make it two" in SYSTEM_PROMPT
     assert "add and preview the best match" in SYSTEM_PROMPT
+
+
+def test_quantity_change_uses_cart_dish_id():
+    assert "With items in the cart" in SYSTEM_PROMPT
+    assert "call view_cart and use its dish_id" in SYSTEM_PROMPT
+    assert "Never search for a new dish" in SYSTEM_PROMPT
+
+
+def test_quantity_change_uses_last_order_dish_id():
+    async def run():
+        history = ConversationStore()
+        store = PendingPreviewStore()
+        store.set(
+            9,
+            PendingPreview(
+                "preview",
+                250,
+                False,
+                dish_id="D0001",
+            ),
+        )
+        backend = ChatBackend(
+            mcp_url="http://unused",
+            history_store=history,
+            preview_store=store,
+        )
+
+        class Session:
+            async def call_tool(self, name, arguments):
+                if name == "place_order":
+                    return type(
+                        "Result",
+                        (),
+                        {
+                            "structuredContent": {"order_id": 10},
+                            "isError": False,
+                            "content": [],
+                        },
+                    )()
+                if name == "track_order":
+                    return type(
+                        "Result",
+                        (),
+                        {
+                            "structuredContent": {"status": "PLACED"},
+                            "isError": False,
+                            "content": [],
+                        },
+                    )()
+                assert name == "view_cart"
+                assert arguments == {}
+                return type(
+                    "Result",
+                    (),
+                    {
+                        "structuredContent": {"items": [], "total": 0},
+                        "isError": False,
+                        "content": [],
+                    },
+                )()
+
+        @asynccontextmanager
+        async def fake_session(_token):
+            yield Session()
+
+        backend._mcp_session = fake_session
+        events = [event async for event in backend._confirm(9, "token")]
+        assert events[0]["event"] == "tool_result"
+        assert history.history(9)[0] == {
+            "role": "system",
+            "content": "Server history: last order dish_id=D0001",
+        }
+
+    asyncio.run(run())
 
 
 def test_assistant_text_uses_rupees():

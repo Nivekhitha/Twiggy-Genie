@@ -29,11 +29,12 @@ SYSTEM_PROMPT = (
     "Use cuisine only for actual cuisine names. Jain is a diet, not a cuisine, and "
     "diet is never a cuisine filter. For a specific food request, choose the best "
     "match, add it and preview it; ask only when the request is genuinely ambiguous. "
-    "For a quantity request, call add_to_cart with that quantity, then preview_order. "
-    "For ambiguous phrases such as 'make it two', ask one clarifying question about "
-    "what the user wants to make two of; do not preview or order. When matching menu "
-    "options are already available, add and preview the best match instead of asking "
-    "for an unnecessary alternative. "
+    "For a quantity request such as 'make it two', change the quantity of the same "
+    "dish. With items in the cart, call view_cart and use its dish_id. After an "
+    "order, use the dish_id from the last order in server history. Never search for "
+    "a new dish for a quantity change. Call add_to_cart with that quantity, then "
+    "preview_order. When matching menu options are already available, add and "
+    "preview the best match instead of asking for an unnecessary alternative. "
     "If a cuisine-specific search returns no match, retry once with cuisine omitted. "
     "After one broad search returns no match, stop retrying cosmetic filters; "
     "choose the best available alternative or explain that no match is available. "
@@ -179,6 +180,7 @@ class PendingPreview:
     total: int
     high_value: bool
     second_confirmed: bool = False
+    dish_id: str | None = None
 
 
 class ConversationStore:
@@ -518,6 +520,15 @@ class ChatBackend:
                                     confirmation_id=preview["confirmation_id"],
                                     total=preview["total"],
                                     high_value=preview["high_value"],
+                                    dish_id=next(
+                                        (
+                                            str(item["dish_id"])
+                                            for item in preview.get("items", [])
+                                            if isinstance(item, dict)
+                                            and item.get("dish_id") is not None
+                                        ),
+                                        None,
+                                    ),
                                 ),
                                 session_id,
                             )
@@ -697,6 +708,13 @@ class ChatBackend:
                 confirmation_text = (
                     f"Order #{order_id} placed, total ₹{pending.total}"
                 )
+                if pending.dish_id is not None:
+                    self.history_store.append(
+                        user_id,
+                        "system",
+                        "Server history: last order dish_id="
+                        + pending.dish_id,
+                    )
                 self.history_store.append(
                     user_id,
                     "assistant",
