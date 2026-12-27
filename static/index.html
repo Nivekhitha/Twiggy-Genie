@@ -123,7 +123,7 @@ function openStatus(id){
  });
 }
 function on(ev,d){switch(ev){
- case'text_delta':ensure();txt.textContent+=d.text??d.delta??'';scroll();break;
+ case'text_delta':ensure();txt.textContent+=(d.text??d.delta??'').replace(/\*\*/g,'');scroll();break;
  case'tool_call':{ensure();const t=h('details','tool run'),s=h('summary');s.append(h('span','dot'),h('span',null,d.name+'('+Object.entries(d.arguments||d.args||{}).map(([k,v])=>k+'='+v).join(', ')+')'));
   t.dataset.n=d.name;t.dataset.id=d.id||'';t.append(s,h('pre',null,JSON.stringify(d.arguments||d.args||{},null,2)));turn.insertBefore(t,txt);scroll();break}
  case'tool_result':{if(d.name==='place_order'&&d.result?.order_id)openStatus(d.result.order_id);const t=[...document.querySelectorAll('.tool.run')].find(e=>d.id?e.dataset.id===d.id:e.dataset.n===d.name);if(!t)break;

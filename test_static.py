@@ -72,6 +72,12 @@ def test_static_ui_uses_textcontent_only():
     assert "document.write" not in source
 
 
+def test_static_ui_strips_markdown_bold_markers():
+    source = static_source()
+    assert "txt.textContent+=" in source
+    assert ".replace(/\\*\\*/g,'')" in source
+
+
 def test_static_ui_requires_click_to_confirm():
     source = static_source()
     send_start = source.index("function send")
