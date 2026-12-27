@@ -765,6 +765,7 @@ def test_system_prompt_treats_jain_as_diet_and_picks_specific_match():
     assert "Jain is a diet, not a cuisine" in SYSTEM_PROMPT
     assert "diet is never a cuisine filter" in SYSTEM_PROMPT
     assert "choose the best match" in SYSTEM_PROMPT
+    assert "call add_to_cart with that quantity" in SYSTEM_PROMPT
     assert "ask only when the request is genuinely ambiguous" in SYSTEM_PROMPT
     assert "stop retrying cosmetic filters" in SYSTEM_PROMPT
     assert "cuisine-specific search returns no match" in SYSTEM_PROMPT

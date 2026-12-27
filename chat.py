@@ -25,6 +25,7 @@ SYSTEM_PROMPT = (
     "Use cuisine only for actual cuisine names. Jain is a diet, not a cuisine, and "
     "diet is never a cuisine filter. For a specific food request, choose the best "
     "match, add it and preview it; ask only when the request is genuinely ambiguous. "
+    "For a quantity request, call add_to_cart with that quantity, then preview_order. "
     "For ambiguous phrases such as 'make it two', ask one clarifying question about "
     "what the user wants to make two of; do not preview or order. When matching menu "
     "options are already available, add and preview the best match instead of asking "
