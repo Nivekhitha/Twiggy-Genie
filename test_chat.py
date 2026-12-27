@@ -356,6 +356,16 @@ def test_model_tool_result_shrinks_search_and_matching_menu():
         "chicken biriyani",
         menu["result"],
     )[0]["name"] == "Chicken Biryani"
+    assert _matching_menu_items(
+        "chicken biriyani",
+        [{"name": "Paneer"}],
+    ) == []
+    assert len(_model_tool_result(
+        "get_menu",
+        {"result": [{"id": f"D{index}", "name": "Paneer", "price": 300}
+                    for index in range(20)]},
+        "chicken biriyani",
+    )["result"]) == 12
 
 
 def test_two_menus_keep_latest_full_and_stop_third():

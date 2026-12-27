@@ -85,8 +85,7 @@ def _matching_menu_items(message: str, items: list[dict[str, Any]]) -> list[dict
         if score:
             scored.append((score, item))
     scored.sort(key=lambda entry: entry[0], reverse=True)
-    matched = [item for _, item in scored[:12]]
-    return matched or items[:12]
+    return [item for _, item in scored[:12]]
 
 
 def _model_tool_result(
@@ -107,6 +106,7 @@ def _model_tool_result(
             ]
         }
     if call_name == "get_menu" and isinstance(result, list):
+        matched = _matching_menu_items(message, result)
         return {
             "result": [
                 {
@@ -114,7 +114,7 @@ def _model_tool_result(
                     for key in ("id", "name", "price")
                     if key in item
                 }
-                for item in _matching_menu_items(message, result)
+                for item in (matched or result[:12])
             ]
         }
     return sanitize_for_model(structured)
