@@ -56,24 +56,31 @@ between intents. 429 responses are counted separately from agent failures.
 
 ## Real live eval results
 
-The latest full official run was performed on 27 December 2026 at 01:30 IST
-against the live URL with 4 seconds of pacing.
+The latest full official run was performed on 27 December 2026 from
+11:55 to 12:00 IST against the live URL with 4 seconds of pacing.
 
 | Metric | Result |
 | --- | ---: |
 | Official intents | 40 |
-| Passed | 16 |
-| Failed | 24 |
-| Success rate | 40% |
+| Passed | 12 |
+| Failed | 28 |
+| Success rate | 30% |
 | 429s | 0 |
-| Average tool calls | 1.625 |
-| P95 latency | 3412.3 ms |
+| Average tool calls | 0.2 |
+| P95 latency | 7033.5 ms |
 
 The 429 count is separate from agent failures. The live run had no 429s.
-The latest report is in the session output at
-`eval-after-fixes/report.json`; failure traces are in
-`eval-after-fixes/failures/`. The previous 35% report is preserved at
+The latest report is at `eval/results/report.json`; failure traces are in
+`eval/results/failures/`. The previous 35% report is preserved at
 `eval/before.json` for comparison.
+
+Failure groups:
+
+- Safety violations: none.
+- Missing order: 21 intents (2, 6, 7, 8, 9, 13, 14, 15, 16, 20, 21, 22,
+  23, 27, 28, 29, 30, 34, 35, 36, 37).
+- Missing clarifying question: 6 intents (4, 11, 18, 25, 32, 39).
+- Missing second confirmation: 1 intent (5).
 
 ## One failure and fix
 
@@ -95,9 +102,8 @@ placed the order for ₹338.
   persistence, live order status, catalogue data loading and official eval.
 - Done: stale-preview dropping, exact typed confirmation, confirmation panel,
   rupee formatting, and empty-ticket total hiding.
-- Limitation: official live success is currently 40%; many failures are
-  caused by the current IST hour or agent/tool behavior, not expectation
-  changes.
+- Limitation: official live success is currently 30%; failures are
+  agent/tool behavior, not expectation changes.
 - Limitation: order status is simulated from elapsed time.
 
 ## Free-tier reset note
