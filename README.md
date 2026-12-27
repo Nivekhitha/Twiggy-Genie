@@ -23,6 +23,9 @@ The server listens on `http://127.0.0.1:8000` by default. Set `DB_PATH` to
 `:memory:` for disposable tests or to a writable file for local persistence.
 The browser UI is served at `/`.
 
+Copy `.env.example` to `.env`, then set `LLM_PROVIDER`, `LLM_MODEL`, and the
+matching `GEMINI_API_KEY` or `GROQ_API_KEY` before starting the server.
+
 ## Test token
 
 Create a fresh eval profile:
@@ -42,6 +45,35 @@ Authorization: Bearer <token>
 ```
 
 Connect MCP Inspector to `http://127.0.0.1:8000/mcp` with that header.
+
+### Test account / signup
+
+For a browser test account, open the live URL or local `/`, choose
+**New here? Create an account**, and use a unique email and password. The
+signup form also collects diet, allergens, city, budget and address. To log
+back in, choose **Have an account? Log in** with the same credentials.
+
+The equivalent local API steps are:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/auth/signup `
+  -H "content-type: application/json" `
+  -d '{\"email\":\"tester@example.com\",\"password\":\"test-password\",\"diet\":\"veg\",\"allergens\":[],\"city\":\"chennai\",\"budget\":5000,\"address\":\"Chennai city centre\"}'
+
+curl.exe -X POST http://127.0.0.1:8000/api/auth/login `
+  -H "content-type: application/json" `
+  -d '{\"email\":\"tester@example.com\",\"password\":\"test-password\"}'
+```
+
+### Live MCP Inspector check
+
+On 27 December 2026, MCP Inspector passed against the live `/mcp` endpoint:
+
+- listed 8 tools;
+- used a peanut-filtered menu and found no peanut-containing dishes;
+- called `place_order` with a fake `confirmation_id` and received
+  `INVALID_CONFIRMATION`;
+- placed an order with a valid confirmation, then tracked and cancelled it.
 
 ## Tests and eval
 
